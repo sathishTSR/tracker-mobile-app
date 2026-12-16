@@ -1,14 +1,16 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from 'react-native';
-import { DARK_THEME } from '../constants/theme';
+import { PASTEL_THEME } from '../constants/theme';
+import { scrollInputIntoView, useKeyboardHeight } from '../utils/keyboard';
 
 export function VaultScreen({
   configured,
@@ -22,6 +24,9 @@ export function VaultScreen({
   const [showSecret, setShowSecret] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+
+  const scrollRef = useRef(null);
+  const keyboardHeight = useKeyboardHeight();
 
   const handleSubmit = async () => {
     setError('');
@@ -40,7 +45,7 @@ export function VaultScreen({
       if (configured) {
         const ok = await onUnlock(passphrase);
         if (!ok) {
-          setError('Incorrect PIN or passphrase. Decryption failed.');
+          setError('Incorrect PIN or passphrase.');
         } else {
           setPassphrase('');
         }
@@ -50,7 +55,7 @@ export function VaultScreen({
         setConfirmPassphrase('');
       }
     } catch (e) {
-      setError(e?.message || 'Vault operation failed.');
+      setError(e?.message || 'Unable to unlock.');
     } finally {
       setBusy(false);
     }
@@ -58,12 +63,12 @@ export function VaultScreen({
 
   const handleResetConfirm = () => {
     Alert.alert(
-      'Wipe & Reset Vault?',
-      'This permanently deletes your encryption keys and all stored encrypted notifications on this device.',
+      'Reset App Data?',
+      'This permanently deletes your PIN and all saved expenses, splits, and notifications on this device.',
       [
         { text: 'Cancel', style: 'cancel' },
         {
-          text: 'Wipe Everything',
+          text: 'Reset Everything',
           style: 'destructive',
           onPress: () => {
             onResetVault();
@@ -74,21 +79,30 @@ export function VaultScreen({
   };
 
   return (
-    <View style={styles.container}>
+    <ScrollView
+      ref={scrollRef}
+      style={styles.scroll}
+      contentContainerStyle={[
+        styles.container,
+        { paddingBottom: keyboardHeight + 24 },
+      ]}
+      keyboardShouldPersistTaps="handled"
+      showsVerticalScrollIndicator={false}
+    >
       <View style={styles.card}>
-        <View style={styles.dotRow}>
+        <View style={styles.highlightPill}>
           <View style={styles.accentDot} />
-          <Text style={styles.eyebrow}>ON-DEVICE ENCRYPTED VAULT</Text>
+          <Text style={styles.eyebrow}>PRIVATE OFFLINE</Text>
         </View>
 
         <Text style={styles.title}>
-          {configured ? 'Unlock Notification History' : 'Create Vault PIN'}
+          {configured ? 'Enter App PIN' : 'Set App PIN'}
         </Text>
 
         <Text style={styles.subtitle}>
           {configured
-            ? `${storedCount} encrypted ${storedCount === 1 ? 'notification' : 'notifications'} stored locally. Enter your PIN or passphrase to decrypt in memory.`
-            : 'Incoming notifications from your selected apps are encrypted immediately with AES-256-GCM + RSA-2048 and stored only on this phone.'}
+            ? `${storedCount} saved ${storedCount === 1 ? 'record' : 'records'} stored on this device. Enter your PIN or passphrase to continue.`
+            : 'All your expenses, splits, and notification history stay strictly offline on this phone, protected by your PIN.'}
         </Text>
 
         <View style={styles.inputGroup}>
@@ -102,8 +116,9 @@ export function VaultScreen({
                 setPassphrase(value);
                 if (error) setError('');
               }}
+              onFocus={(e) => scrollInputIntoView(scrollRef, e)}
               placeholder="Minimum 4 characters"
-              placeholderTextColor={DARK_THEME.textMuted}
+              placeholderTextColor={PASTEL_THEME.textMuted}
               secureTextEntry={!showSecret}
               autoCapitalize="none"
               autoCorrect={false}
@@ -128,8 +143,9 @@ export function VaultScreen({
                 setConfirmPassphrase(value);
                 if (error) setError('');
               }}
+              onFocus={(e) => scrollInputIntoView(scrollRef, e)}
               placeholder="Re-enter PIN or passphrase"
-              placeholderTextColor={DARK_THEME.textMuted}
+              placeholderTextColor={PASTEL_THEME.textMuted}
               secureTextEntry={!showSecret}
               autoCapitalize="none"
               autoCorrect={false}
@@ -151,65 +167,74 @@ export function VaultScreen({
           ]}
         >
           {busy ? (
-            <ActivityIndicator color="#FFFFFF" />
+            <ActivityIndicator color={PASTEL_THEME.surface} />
           ) : (
             <Text style={styles.primaryBtnText}>
-              {configured ? 'Decrypt & Open' : 'Initialize Encrypted Vault'}
+              {configured ? 'Unlock' : 'Set PIN & Continue'}
             </Text>
           )}
         </Pressable>
 
         {configured ? (
           <Pressable onPress={handleResetConfirm} style={styles.resetBtn}>
-            <Text style={styles.resetBtnText}>Forgot PIN? Wipe & Reset Vault</Text>
+            <Text style={styles.resetBtnText}>Forgot PIN? Reset App Data</Text>
           </Pressable>
         ) : null}
       </View>
-    </View>
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
+  scroll: {
     flex: 1,
+  },
+  container: {
+    flexGrow: 1,
     justifyContent: 'center',
     paddingVertical: 16,
   },
   card: {
-    backgroundColor: DARK_THEME.surface,
-    borderRadius: 20,
+    backgroundColor: PASTEL_THEME.surface,
+    borderRadius: 24,
     padding: 22,
     borderWidth: 1,
-    borderColor: DARK_THEME.border,
+    borderColor: PASTEL_THEME.border,
   },
-  dotRow: {
+  highlightPill: {
+    alignSelf: 'flex-start',
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    marginBottom: 10,
+    gap: 7,
+    backgroundColor: PASTEL_THEME.mintSoft,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    marginBottom: 12,
   },
   accentDot: {
-    width: 8,
-    height: 8,
+    width: 7,
+    height: 7,
     borderRadius: 4,
-    backgroundColor: DARK_THEME.accent,
+    backgroundColor: PASTEL_THEME.mintDeep,
   },
   eyebrow: {
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 1.2,
-    color: DARK_THEME.accentBright,
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 1.1,
+    color: PASTEL_THEME.mintDeep,
   },
   title: {
-    fontSize: 22,
-    fontWeight: '700',
-    color: DARK_THEME.textPrimary,
+    fontSize: 25,
+    fontWeight: '800',
+    letterSpacing: -0.6,
+    color: PASTEL_THEME.textPrimary,
     marginBottom: 8,
   },
   subtitle: {
     fontSize: 14,
     lineHeight: 20,
-    color: DARK_THEME.textSecondary,
+    color: PASTEL_THEME.textSecondary,
     marginBottom: 20,
   },
   inputGroup: {
@@ -217,31 +242,32 @@ const styles = StyleSheet.create({
   },
   label: {
     fontSize: 12,
-    fontWeight: '600',
-    color: DARK_THEME.textSecondary,
+    fontWeight: '700',
+    color: PASTEL_THEME.textSecondary,
     marginBottom: 6,
   },
   inputRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: DARK_THEME.surfaceAlt,
+    backgroundColor: PASTEL_THEME.bg,
     borderWidth: 1,
-    borderColor: DARK_THEME.border,
-    borderRadius: 12,
+    borderColor: PASTEL_THEME.borderStrong,
+    borderRadius: 14,
   },
   input: {
     flex: 1,
     paddingHorizontal: 14,
     paddingVertical: 12,
     fontSize: 15,
-    color: DARK_THEME.textPrimary,
+    fontWeight: '600',
+    color: PASTEL_THEME.textPrimary,
   },
   standaloneInput: {
     flex: 0,
-    backgroundColor: DARK_THEME.surfaceAlt,
+    backgroundColor: PASTEL_THEME.bg,
     borderWidth: 1,
-    borderColor: DARK_THEME.border,
-    borderRadius: 12,
+    borderColor: PASTEL_THEME.borderStrong,
+    borderRadius: 14,
   },
   toggleBtn: {
     paddingHorizontal: 14,
@@ -249,24 +275,24 @@ const styles = StyleSheet.create({
   },
   toggleText: {
     fontSize: 13,
-    fontWeight: '600',
-    color: DARK_THEME.textSecondary,
+    fontWeight: '700',
+    color: PASTEL_THEME.textSecondary,
   },
   errorText: {
-    color: DARK_THEME.danger,
+    color: PASTEL_THEME.danger,
     fontSize: 13,
-    fontWeight: '500',
+    fontWeight: '600',
     marginBottom: 12,
   },
   primaryBtn: {
-    backgroundColor: DARK_THEME.accent,
-    borderRadius: 12,
+    backgroundColor: PASTEL_THEME.ink,
+    borderRadius: 14,
     paddingVertical: 14,
     alignItems: 'center',
     marginTop: 4,
   },
   primaryBtnText: {
-    color: DARK_THEME.bg,
+    color: PASTEL_THEME.surface,
     fontSize: 15,
     fontWeight: '800',
   },
@@ -274,7 +300,8 @@ const styles = StyleSheet.create({
     opacity: 0.6,
   },
   btnPressed: {
-    opacity: 0.85,
+    transform: [{ scale: 0.98 }],
+    opacity: 0.9,
   },
   resetBtn: {
     marginTop: 14,
@@ -283,7 +310,7 @@ const styles = StyleSheet.create({
   },
   resetBtnText: {
     fontSize: 13,
-    color: DARK_THEME.danger,
-    fontWeight: '600',
+    color: PASTEL_THEME.danger,
+    fontWeight: '700',
   },
 });

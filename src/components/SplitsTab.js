@@ -1,7 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   Alert,
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -14,8 +13,11 @@ import {
   PAYMENT_APPS,
   formatINR,
 } from '../constants/categories';
-import { DARK_THEME } from '../constants/theme';
+import { PASTEL_THEME } from '../constants/theme';
 import { formatTime } from '../utils/formatters';
+import { scrollInputIntoView, useKeyboardHeight } from '../utils/keyboard';
+import { CloseButton } from './CloseButton';
+import { SmoothBottomSheetModal } from './SmoothBottomSheetModal';
 
 export function SplitsTab({
   splits,
@@ -32,6 +34,9 @@ export function SplitsTab({
   const [category, setCategory] = useState('Meal');
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
+
+  const modalScrollRef = useRef(null);
+  const keyboardHeight = useKeyboardHeight();
 
   const summary = useMemo(() => {
     let totalVolume = 0;
@@ -141,14 +146,14 @@ export function SplitsTab({
         <View style={styles.summaryDivider} />
         <View style={styles.summaryCol}>
           <Text style={styles.summaryLabel}>PENDING</Text>
-          <Text style={[styles.summaryValue, { color: DARK_THEME.warning }]}>
+          <Text style={[styles.summaryValue, { color: PASTEL_THEME.butterInk }]}>
             {formatINR(summary.pendingOwed)}
           </Text>
         </View>
         <View style={styles.summaryDivider} />
         <View style={styles.summaryCol}>
           <Text style={styles.summaryLabel}>SETTLED</Text>
-          <Text style={[styles.summaryValue, { color: DARK_THEME.accentBright }]}>
+          <Text style={[styles.summaryValue, { color: PASTEL_THEME.mintDeep }]}>
             {summary.settledCount}/{splits.length}
           </Text>
         </View>
@@ -177,7 +182,7 @@ export function SplitsTab({
         <View style={styles.emptyCard}>
           <Text style={styles.emptyHeading}>No Split Expenses Yet</Text>
           <Text style={styles.emptyBody}>
-            Create a split here or turn on &quot;Include in Split Expense&quot; when a Rs. notification pops up. Track who paid and settle shares like Google Pay.
+            Create a split here or turn on &quot;Include in Split Expense&quot; when saving an expense. Track who paid and settle shares like Google Pay.
           </Text>
         </View>
       ) : (
@@ -252,7 +257,9 @@ export function SplitsTab({
             </View>
 
             <View style={styles.splitFooter}>
-              <Text style={styles.encryptedFooter}>AES-256-GCM Encrypted</Text>
+              <Text style={styles.participantsFooter}>
+                {split.participants?.length || 0} participants
+              </Text>
               <Pressable
                 onPress={() =>
                   Alert.alert('Delete Split?', `Remove "${split.title}"?`, [
@@ -272,108 +279,107 @@ export function SplitsTab({
         ))
       )}
 
-      <Modal
+      <SmoothBottomSheetModal
         visible={createVisible}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setCreateVisible(false)}
+        onClose={() => setCreateVisible(false)}
+        sheetStyle={styles.modalSheet}
       >
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalSheet}>
-            <ScrollView showsVerticalScrollIndicator={false}>
-              <View style={styles.modalHeader}>
-                <Text style={styles.modalTitle}>Create Split Expense</Text>
-                <Pressable
-                  onPress={() => setCreateVisible(false)}
-                  style={styles.modalCloseBtn}
-                >
-                  <Text style={styles.modalCloseText}>Cancel</Text>
-                </Pressable>
-              </View>
-
-              <Text style={styles.label}>Title</Text>
-              <TextInput
-                value={title}
-                onChangeText={setTitle}
-                placeholder="e.g. Friday Dinner, Room Groceries"
-                placeholderTextColor={DARK_THEME.textMuted}
-                style={styles.input}
-              />
-
-              <Text style={styles.label}>Total Amount (₹)</Text>
-              <TextInput
-                value={totalAmountText}
-                onChangeText={setTotalAmountText}
-                placeholder="0.00"
-                placeholderTextColor={DARK_THEME.textMuted}
-                keyboardType="decimal-pad"
-                style={styles.input}
-              />
-
-              <Text style={styles.label}>Paid By</Text>
-              <TextInput
-                value={paidBy}
-                onChangeText={setPaidBy}
-                placeholder="You"
-                placeholderTextColor={DARK_THEME.textMuted}
-                style={styles.input}
-              />
-
-              <Text style={styles.label}>
-                Friends to Split With (comma-separated)
-              </Text>
-              <TextInput
-                value={participantsText}
-                onChangeText={setParticipantsText}
-                placeholder="e.g. Arun, Priya, Karthik"
-                placeholderTextColor={DARK_THEME.textMuted}
-                style={styles.input}
-              />
-
-              <Text style={styles.label}>Category</Text>
-              <View style={styles.catChipsWrap}>
-                {EXPENSE_CATEGORIES.map((cat) => {
-                  const active = category === cat.name;
-                  return (
-                    <Pressable
-                      key={cat.name}
-                      onPress={() => setCategory(cat.name)}
-                      style={[
-                        styles.catChip,
-                        active && {
-                          backgroundColor: cat.color,
-                          borderColor: cat.color,
-                        },
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.catChipText,
-                          active && styles.catChipTextActive,
-                        ]}
-                      >
-                        {cat.name}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-
-              {error ? <Text style={styles.errorText}>{error}</Text> : null}
-
-              <Pressable
-                onPress={handleCreateSubmit}
-                disabled={saving}
-                style={styles.submitBtn}
-              >
-                <Text style={styles.submitBtnText}>
-                  {saving ? 'Encrypting...' : 'Save Split'}
-                </Text>
-              </Pressable>
-            </ScrollView>
+        <ScrollView
+          ref={modalScrollRef}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={{ paddingBottom: keyboardHeight + 16 }}
+        >
+          <View style={styles.modalHeader}>
+            <Text style={styles.modalTitle}>Create Split Expense</Text>
+            <CloseButton onPress={() => setCreateVisible(false)} />
           </View>
-        </View>
-      </Modal>
+
+          <Text style={styles.label}>Title</Text>
+          <TextInput
+            value={title}
+            onChangeText={setTitle}
+            onFocus={(e) => scrollInputIntoView(modalScrollRef, e)}
+            placeholder="e.g. Friday Dinner, Room Groceries"
+            placeholderTextColor={PASTEL_THEME.textMuted}
+            style={styles.input}
+          />
+
+          <Text style={styles.label}>Total Amount (₹)</Text>
+          <TextInput
+            value={totalAmountText}
+            onChangeText={setTotalAmountText}
+            onFocus={(e) => scrollInputIntoView(modalScrollRef, e)}
+            placeholder="0.00"
+            placeholderTextColor={PASTEL_THEME.textMuted}
+            keyboardType="decimal-pad"
+            style={styles.input}
+          />
+
+          <Text style={styles.label}>Paid By</Text>
+          <TextInput
+            value={paidBy}
+            onChangeText={setPaidBy}
+            onFocus={(e) => scrollInputIntoView(modalScrollRef, e)}
+            placeholder="You"
+            placeholderTextColor={PASTEL_THEME.textMuted}
+            style={styles.input}
+          />
+
+          <Text style={styles.label}>
+            Friends to Split With (comma-separated)
+          </Text>
+          <TextInput
+            value={participantsText}
+            onChangeText={setParticipantsText}
+            onFocus={(e) => scrollInputIntoView(modalScrollRef, e)}
+            placeholder="e.g. Arun, Priya, Karthik"
+            placeholderTextColor={PASTEL_THEME.textMuted}
+            style={styles.input}
+          />
+
+          <Text style={styles.label}>Category</Text>
+          <View style={styles.catChipsWrap}>
+            {EXPENSE_CATEGORIES.map((cat) => {
+              const active = category === cat.name;
+              return (
+                <Pressable
+                  key={cat.name}
+                  onPress={() => setCategory(cat.name)}
+                  style={[
+                    styles.catChip,
+                    active && {
+                      backgroundColor: cat.color,
+                      borderColor: cat.color,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.catChipText,
+                      active && { color: cat.inkColor, fontWeight: '800' },
+                    ]}
+                  >
+                    {cat.name}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+
+          {error ? <Text style={styles.errorText}>{error}</Text> : null}
+
+          <Pressable
+            onPress={handleCreateSubmit}
+            disabled={saving}
+            style={styles.submitBtn}
+          >
+            <Text style={styles.submitBtnText}>
+              {saving ? 'Saving...' : 'Save Split'}
+            </Text>
+          </Pressable>
+        </ScrollView>
+      </SmoothBottomSheetModal>
     </ScrollView>
   );
 }
@@ -383,16 +389,16 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   scrollContent: {
-    paddingBottom: 28,
+    paddingBottom: 24,
   },
   summaryCard: {
     flexDirection: 'row',
-    backgroundColor: DARK_THEME.surface,
-    borderRadius: 16,
-    padding: 14,
+    backgroundColor: PASTEL_THEME.butterSoft,
+    borderRadius: 20,
+    padding: 16,
     borderWidth: 1,
-    borderColor: DARK_THEME.border,
-    marginBottom: 10,
+    borderColor: PASTEL_THEME.butter,
+    marginBottom: 12,
     alignItems: 'center',
   },
   summaryCol: {
@@ -402,31 +408,31 @@ const styles = StyleSheet.create({
   summaryDivider: {
     width: 1,
     height: 28,
-    backgroundColor: DARK_THEME.border,
+    backgroundColor: PASTEL_THEME.borderStrong,
   },
   summaryLabel: {
     fontSize: 10,
     fontWeight: '700',
     letterSpacing: 0.7,
-    color: DARK_THEME.textSecondary,
+    color: PASTEL_THEME.textSecondary,
     marginBottom: 4,
   },
   summaryValue: {
     fontSize: 16,
     fontWeight: '800',
-    color: DARK_THEME.textPrimary,
+    color: PASTEL_THEME.textPrimary,
   },
   actionsRow: {
     marginBottom: 10,
   },
   createBtn: {
-    backgroundColor: DARK_THEME.accent,
-    borderRadius: 12,
-    paddingVertical: 13,
+    backgroundColor: PASTEL_THEME.ink,
+    borderRadius: 14,
+    paddingVertical: 14,
     alignItems: 'center',
   },
   createBtnText: {
-    color: DARK_THEME.bg,
+    color: PASTEL_THEME.surface,
     fontSize: 14,
     fontWeight: '800',
   },
@@ -435,52 +441,52 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     flexWrap: 'wrap',
     gap: 8,
-    marginBottom: 12,
+    marginBottom: 14,
   },
   quickAppsLabel: {
     fontSize: 12,
     fontWeight: '700',
-    color: DARK_THEME.textSecondary,
+    color: PASTEL_THEME.textSecondary,
   },
   appShortcutPill: {
-    backgroundColor: DARK_THEME.surface,
+    backgroundColor: PASTEL_THEME.surface,
     borderWidth: 1,
-    borderColor: DARK_THEME.border,
-    paddingHorizontal: 10,
+    borderColor: PASTEL_THEME.border,
+    paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 999,
   },
   appShortcutText: {
     fontSize: 12,
-    fontWeight: '600',
-    color: DARK_THEME.textPrimary,
+    fontWeight: '700',
+    color: PASTEL_THEME.textPrimary,
   },
   emptyCard: {
-    backgroundColor: DARK_THEME.surface,
-    borderRadius: 16,
-    padding: 20,
+    backgroundColor: PASTEL_THEME.surface,
+    borderRadius: 20,
+    padding: 22,
     borderWidth: 1,
-    borderColor: DARK_THEME.border,
+    borderColor: PASTEL_THEME.border,
     alignItems: 'center',
   },
   emptyHeading: {
     fontSize: 16,
-    fontWeight: '700',
-    color: DARK_THEME.textPrimary,
+    fontWeight: '800',
+    color: PASTEL_THEME.textPrimary,
     marginBottom: 6,
   },
   emptyBody: {
     fontSize: 13,
     lineHeight: 19,
-    color: DARK_THEME.textSecondary,
+    color: PASTEL_THEME.textSecondary,
     textAlign: 'center',
   },
   splitCard: {
-    backgroundColor: DARK_THEME.surface,
-    borderRadius: 16,
-    padding: 14,
+    backgroundColor: PASTEL_THEME.surface,
+    borderRadius: 18,
+    padding: 15,
     borderWidth: 1,
-    borderColor: DARK_THEME.border,
+    borderColor: PASTEL_THEME.border,
     marginBottom: 10,
   },
   splitHeader: {
@@ -495,12 +501,12 @@ const styles = StyleSheet.create({
   },
   splitTitle: {
     fontSize: 16,
-    fontWeight: '700',
-    color: DARK_THEME.textPrimary,
+    fontWeight: '800',
+    color: PASTEL_THEME.textPrimary,
   },
   splitMeta: {
     fontSize: 12,
-    color: DARK_THEME.textSecondary,
+    color: PASTEL_THEME.textSecondary,
     marginTop: 2,
   },
   splitHeaderRight: {
@@ -509,33 +515,33 @@ const styles = StyleSheet.create({
   splitTotal: {
     fontSize: 17,
     fontWeight: '800',
-    color: DARK_THEME.textPrimary,
+    color: PASTEL_THEME.textPrimary,
   },
   statusBadge: {
     paddingHorizontal: 8,
-    paddingVertical: 2,
+    paddingVertical: 3,
     borderRadius: 999,
     marginTop: 4,
   },
   statusSettled: {
-    backgroundColor: DARK_THEME.accentSoft,
+    backgroundColor: PASTEL_THEME.mintSoft,
   },
   statusPending: {
-    backgroundColor: DARK_THEME.warningBg,
+    backgroundColor: PASTEL_THEME.butterSoft,
   },
   statusBadgeText: {
     fontSize: 10,
     fontWeight: '800',
   },
   statusSettledText: {
-    color: DARK_THEME.accentSoftText,
+    color: PASTEL_THEME.mintDeep,
   },
   statusPendingText: {
-    color: DARK_THEME.warning,
+    color: PASTEL_THEME.butterInk,
   },
   participantsList: {
     borderTopWidth: 1,
-    borderTopColor: DARK_THEME.border,
+    borderTopColor: PASTEL_THEME.border,
     paddingTop: 8,
     gap: 8,
   },
@@ -555,23 +561,23 @@ const styles = StyleSheet.create({
     height: 22,
     borderRadius: 11,
     borderWidth: 1.5,
-    borderColor: DARK_THEME.border,
+    borderColor: PASTEL_THEME.borderStrong,
     alignItems: 'center',
     justifyContent: 'center',
   },
   checkCirclePaid: {
-    backgroundColor: DARK_THEME.accent,
-    borderColor: DARK_THEME.accent,
+    backgroundColor: PASTEL_THEME.mintDeep,
+    borderColor: PASTEL_THEME.mintDeep,
   },
   checkText: {
-    color: DARK_THEME.bg,
+    color: '#FFFFFF',
     fontSize: 12,
     fontWeight: '800',
   },
   participantName: {
     fontSize: 14,
     fontWeight: '600',
-    color: DARK_THEME.textPrimary,
+    color: PASTEL_THEME.textPrimary,
   },
   participantRight: {
     alignItems: 'flex-end',
@@ -579,17 +585,17 @@ const styles = StyleSheet.create({
   participantShare: {
     fontSize: 14,
     fontWeight: '700',
-    color: DARK_THEME.textPrimary,
+    color: PASTEL_THEME.textPrimary,
   },
   paidState: {
     fontSize: 10,
     fontWeight: '600',
   },
   paidDone: {
-    color: DARK_THEME.accentBright,
+    color: PASTEL_THEME.mintDeep,
   },
   paidPending: {
-    color: DARK_THEME.textMuted,
+    color: PASTEL_THEME.textMuted,
   },
   splitFooter: {
     flexDirection: 'row',
@@ -598,29 +604,24 @@ const styles = StyleSheet.create({
     marginTop: 10,
     paddingTop: 8,
     borderTopWidth: 1,
-    borderTopColor: DARK_THEME.border,
+    borderTopColor: PASTEL_THEME.border,
   },
-  encryptedFooter: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: DARK_THEME.accentBright,
+  participantsFooter: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: PASTEL_THEME.textMuted,
   },
   deleteLink: {
     fontSize: 12,
-    fontWeight: '600',
-    color: DARK_THEME.danger,
-  },
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: DARK_THEME.overlay,
-    justifyContent: 'flex-end',
+    fontWeight: '700',
+    color: PASTEL_THEME.danger,
   },
   modalSheet: {
-    backgroundColor: DARK_THEME.surface,
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
+    backgroundColor: PASTEL_THEME.bg,
+    borderTopLeftRadius: 26,
+    borderTopRightRadius: 26,
     borderTopWidth: 1,
-    borderColor: DARK_THEME.border,
+    borderColor: PASTEL_THEME.border,
     padding: 20,
     maxHeight: '88%',
   },
@@ -631,36 +632,26 @@ const styles = StyleSheet.create({
     marginBottom: 14,
   },
   modalTitle: {
-    fontSize: 18,
+    fontSize: 20,
     fontWeight: '800',
-    color: DARK_THEME.textPrimary,
-  },
-  modalCloseBtn: {
-    backgroundColor: DARK_THEME.surfaceElevated,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 999,
-  },
-  modalCloseText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: DARK_THEME.textSecondary,
+    letterSpacing: -0.4,
+    color: PASTEL_THEME.textPrimary,
   },
   label: {
     fontSize: 12,
     fontWeight: '700',
-    color: DARK_THEME.textSecondary,
+    color: PASTEL_THEME.textSecondary,
     marginBottom: 6,
   },
   input: {
-    backgroundColor: DARK_THEME.surfaceAlt,
+    backgroundColor: PASTEL_THEME.surface,
     borderWidth: 1,
-    borderColor: DARK_THEME.border,
-    borderRadius: 10,
+    borderColor: PASTEL_THEME.borderStrong,
+    borderRadius: 12,
     paddingHorizontal: 12,
     paddingVertical: 10,
     fontSize: 14,
-    color: DARK_THEME.textPrimary,
+    color: PASTEL_THEME.textPrimary,
     marginBottom: 12,
   },
   catChipsWrap: {
@@ -670,36 +661,33 @@ const styles = StyleSheet.create({
     marginBottom: 14,
   },
   catChip: {
-    paddingHorizontal: 11,
+    paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 999,
     borderWidth: 1,
-    borderColor: DARK_THEME.border,
-    backgroundColor: DARK_THEME.surfaceAlt,
+    borderColor: PASTEL_THEME.borderStrong,
+    backgroundColor: PASTEL_THEME.surface,
   },
   catChipText: {
     fontSize: 12,
     fontWeight: '600',
-    color: DARK_THEME.textSecondary,
-  },
-  catChipTextActive: {
-    color: '#FFFFFF',
+    color: PASTEL_THEME.textSecondary,
   },
   errorText: {
-    color: DARK_THEME.danger,
+    color: PASTEL_THEME.danger,
     fontSize: 13,
     fontWeight: '600',
     marginBottom: 10,
   },
   submitBtn: {
-    backgroundColor: DARK_THEME.accent,
-    borderRadius: 12,
-    paddingVertical: 13,
+    backgroundColor: PASTEL_THEME.ink,
+    borderRadius: 14,
+    paddingVertical: 14,
     alignItems: 'center',
     marginBottom: 10,
   },
   submitBtnText: {
-    color: DARK_THEME.bg,
+    color: PASTEL_THEME.surface,
     fontSize: 14,
     fontWeight: '800',
   },

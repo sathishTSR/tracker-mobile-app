@@ -3,6 +3,44 @@ const { withAndroidManifest } = require('expo/config-plugins');
 const SERVICE_NAME =
   'expo.modules.notificationlistener.AppNotificationListenerService';
 
+const BLOCKED_NETWORK_PERMISSIONS = [
+  'android.permission.INTERNET',
+  'android.permission.ACCESS_NETWORK_STATE',
+  'android.permission.ACCESS_WIFI_STATE',
+  'android.permission.ACCESS_LOCAL_NETWORK',
+];
+
+function ensurePermissions(manifest) {
+  if (!Array.isArray(manifest['uses-permission'])) {
+    manifest['uses-permission'] = [];
+  }
+
+  manifest['uses-permission'] = manifest['uses-permission'].filter(
+    (entry) => !BLOCKED_NETWORK_PERMISSIONS.includes(entry.$?.['android:name'])
+  );
+
+  for (const permission of BLOCKED_NETWORK_PERMISSIONS) {
+    manifest['uses-permission'].push({
+      $: {
+        'android:name': permission,
+        'tools:node': 'remove',
+      },
+    });
+  }
+
+  const requiredPermissions = ['android.permission.POST_NOTIFICATIONS'];
+  for (const permission of requiredPermissions) {
+    const exists = manifest['uses-permission'].some(
+      (entry) => entry.$?.['android:name'] === permission
+    );
+    if (!exists) {
+      manifest['uses-permission'].push({
+        $: { 'android:name': permission },
+      });
+    }
+  }
+}
+
 function ensureLauncherQuery(manifest) {
   if (!Array.isArray(manifest.queries)) {
     manifest.queries = [{}];
@@ -33,33 +71,37 @@ function ensureLauncherQuery(manifest) {
   }
 }
 
-function ensurePermissions(manifest) {
-  if (!Array.isArray(manifest['uses-permission'])) {
-    manifest['uses-permission'] = [];
-  }
-
-  const requiredPermissions = ['android.permission.POST_NOTIFICATIONS'];
-  for (const permission of requiredPermissions) {
-    const exists = manifest['uses-permission'].some(
-      (entry) => entry.$?.['android:name'] === permission
-    );
-    if (!exists) {
-      manifest['uses-permission'].push({
-        $: { 'android:name': permission },
-      });
-    }
-  }
-}
-
 function withNotificationListener(config) {
   return withAndroidManifest(config, (modConfig) => {
     const manifest = modConfig.modResults.manifest;
+    if (!manifest.$) {
+      manifest.$ = {};
+    }
+    if (!manifest.$['xmlns:tools']) {
+      manifest.$['xmlns:tools'] = 'http://schemas.android.com/tools';
+    }
+
     ensurePermissions(manifest);
     ensureLauncherQuery(manifest);
 
     const application = manifest.application?.[0];
     if (!application) {
       return modConfig;
+    }
+
+    application.$ = {
+      ...(application.$ || {}),
+      'android:allowBackup': 'false',
+      'android:usesCleartextTraffic': 'false',
+      'android:networkSecurityConfig': '@xml/network_security_config',
+    };
+
+    if (Array.isArray(application['meta-data'])) {
+      for (const meta of application['meta-data']) {
+        if (meta.$?.['android:name'] === 'expo.modules.updates.EXPO_UPDATES_CHECK_ON_LAUNCH') {
+          meta.$['android:value'] = 'NEVER';
+        }
+      }
     }
 
     if (!Array.isArray(application.service)) {

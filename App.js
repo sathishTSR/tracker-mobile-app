@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Nunito_800ExtraBold, useFonts } from '@expo-google-fonts/nunito';
 import { StatusBar } from 'expo-status-bar';
 import {
+  Animated,
   AppState,
+  Easing,
   PermissionsAndroid,
   Platform,
   Pressable,
@@ -18,10 +21,8 @@ import {
   clearStoredNotifications,
   deleteEncryptedExpense,
   deleteEncryptedSplit,
-  deleteStoredNotification,
   getAllowedPackages,
   getDecryptedExpenses,
-  getDecryptedNotifications,
   getDecryptedSplits,
   getInstalledApps,
   getListeningRules,
@@ -43,14 +44,15 @@ import {
   unlockVault,
   updateNotificationExpenseStatus,
 } from './modules/notification-listener';
-import { AppsTab } from './src/components/AppsTab';
+import { AppSettingsModal } from './src/components/AppSettingsModal';
+import { AppsModal } from './src/components/AppsModal';
 import { ExpensePromptModal } from './src/components/ExpensePromptModal';
 import { ExpensesTab } from './src/components/ExpensesTab';
-import { HistoryTab } from './src/components/HistoryTab';
-import { SettingsModal } from './src/components/SettingsModal';
+import { AppsGridIcon, PlusIcon, SettingsIcon } from './src/components/Icons';
 import { SplitsTab } from './src/components/SplitsTab';
 import { VaultScreen } from './src/components/VaultScreen';
-import { DARK_THEME } from './src/constants/theme';
+import { FONT_FAMILY, PASTEL_THEME } from './src/constants/theme';
+import { triggerLayoutEase } from './src/utils/animations';
 import { mergeNotifications } from './src/utils/formatters';
 
 function buildDraftFromNotification(notif) {
@@ -73,6 +75,9 @@ function buildDraftFromNotification(notif) {
 }
 
 export default function App() {
+  const [fontsLoaded] = useFonts({
+    Nunito_800ExtraBold,
+  });
   const nativeAvailable = isNotificationListenerAvailable();
   const legacyNativeBuild = isLegacyNativeModuleOnly();
 
@@ -95,13 +100,39 @@ export default function App() {
   );
   const [installedApps, setInstalledApps] = useState([]);
   const [loadingApps, setLoadingApps] = useState(false);
-  const [notifications, setNotifications] = useState([]);
   const [pendingNotifications, setPendingNotifications] = useState([]);
   const [expenses, setExpenses] = useState([]);
   const [splits, setSplits] = useState([]);
   const [activeTab, setActiveTab] = useState('expenses');
   const [settingsVisible, setSettingsVisible] = useState(false);
+  const [appsModalVisible, setAppsModalVisible] = useState(false);
   const [expenseDraft, setExpenseDraft] = useState(null);
+  const [tabBarWidth, setTabBarWidth] = useState(0);
+  const [tabIndicatorX] = useState(() => new Animated.Value(0));
+  const [tabContentAnim] = useState(() => new Animated.Value(1));
+
+  const tabKeys = useMemo(() => ['expenses', 'splits'], []);
+
+  useEffect(() => {
+    const index = Math.max(0, tabKeys.indexOf(activeTab));
+    if (tabBarWidth > 0) {
+      const slotWidth = (tabBarWidth - 8) / tabKeys.length;
+      Animated.timing(tabIndicatorX, {
+        toValue: index * slotWidth,
+        duration: 280,
+        easing: Easing.bezier(0.22, 1, 0.36, 1),
+        useNativeDriver: true,
+      }).start();
+    }
+
+    tabContentAnim.setValue(0);
+    Animated.timing(tabContentAnim, {
+      toValue: 1,
+      duration: 280,
+      easing: Easing.bezier(0.22, 1, 0.36, 1),
+      useNativeDriver: true,
+    }).start();
+  }, [activeTab, tabBarWidth, tabKeys, tabIndicatorX, tabContentAnim]);
 
   const appsByPackage = useMemo(() => {
     const map = new Map();
@@ -137,19 +168,16 @@ export default function App() {
     }
   }, [nativeAvailable]);
 
-  const loadUnlockedVaultData = useCallback(async () => {
+  const loadUnlockedData = useCallback(async () => {
     if (!nativeAvailable) {
       return;
     }
-    const [notifItems, pendingItems, expenseItems, splitItems] =
-      await Promise.all([
-        getDecryptedNotifications({ limit: 300, offset: 0 }),
-        getPendingExpenseNotifications(),
-        getDecryptedExpenses({ limit: 500, offset: 0 }),
-        getDecryptedSplits({ limit: 200, offset: 0 }),
-      ]);
+    const [pendingItems, expenseItems, splitItems] = await Promise.all([
+      getPendingExpenseNotifications(),
+      getDecryptedExpenses({ limit: 500, offset: 0 }),
+      getDecryptedSplits({ limit: 200, offset: 0 }),
+    ]);
 
-    setNotifications(Array.isArray(notifItems) ? notifItems : []);
     const validPending = Array.isArray(pendingItems) ? pendingItems : [];
     setPendingNotifications(validPending);
     setExpenses(Array.isArray(expenseItems) ? expenseItems : []);
@@ -173,14 +201,13 @@ export default function App() {
     const status = getVaultStatus();
     setVaultStatus(status);
     if (status.unlocked) {
-      await loadUnlockedVaultData();
+      await loadUnlockedData();
     } else {
-      setNotifications([]);
       setPendingNotifications([]);
       setExpenses([]);
       setSplits([]);
     }
-  }, [nativeAvailable, loadUnlockedVaultData]);
+  }, [nativeAvailable, loadUnlockedData]);
 
   useEffect(() => {
     if (!nativeAvailable) {
@@ -201,8 +228,6 @@ export default function App() {
       if (!event || event.locked) {
         return;
       }
-
-      setNotifications((prev) => mergeNotifications(prev, [event]));
 
       if (event.expenseStatus === 'pending') {
         setPendingNotifications((prev) => mergeNotifications(prev, [event]));
@@ -225,45 +250,43 @@ export default function App() {
     };
   }, [nativeAvailable, syncAllState, loadApps]);
 
-  const handleSetupVault = async (passphrase) => {
+  const handleSetupPin = async (passphrase) => {
     await setupVaultPassphrase(passphrase);
     await requestPostNotificationsIfNeeded();
     setVaultStatus(getVaultStatus());
-    await loadUnlockedVaultData();
+    await loadUnlockedData();
     await loadApps();
     if (allowedPackages.length === 0) {
-      setActiveTab('apps');
+      setAppsModalVisible(true);
     }
   };
 
-  const handleUnlockVault = async (passphrase) => {
+  const handleUnlockApp = async (passphrase) => {
     const ok = await unlockVault(passphrase);
     if (!ok) {
       return false;
     }
     await requestPostNotificationsIfNeeded();
     setVaultStatus(getVaultStatus());
-    await loadUnlockedVaultData();
+    await loadUnlockedData();
     if (installedApps.length === 0) {
       await loadApps();
     }
     return true;
   };
 
-  const handleLockVault = () => {
+  const handleLockApp = () => {
     lockVault();
     setExpenseDraft(null);
-    setNotifications([]);
     setPendingNotifications([]);
     setExpenses([]);
     setSplits([]);
     setVaultStatus(getVaultStatus());
   };
 
-  const handleResetVault = async () => {
+  const handleResetAppData = async () => {
     await resetVault();
     setExpenseDraft(null);
-    setNotifications([]);
     setPendingNotifications([]);
     setExpenses([]);
     setSplits([]);
@@ -271,6 +294,7 @@ export default function App() {
   };
 
   const handleTogglePackage = (packageName) => {
+    triggerLayoutEase();
     const exists = allowedPackages.includes(packageName);
     const next = exists
       ? allowedPackages.filter((pkg) => pkg !== packageName)
@@ -279,12 +303,8 @@ export default function App() {
     saveAllowedPackages(next);
   };
 
-  const handleClearAllPackages = () => {
-    setAllowedPackages([]);
-    saveAllowedPackages([]);
-  };
-
   const handleSaveRulesForApp = (packageName, nextAppRules, autoEnableApp) => {
+    triggerLayoutEase();
     const otherRules = listeningRules.filter(
       (r) => r.packageName !== packageName
     );
@@ -344,8 +364,8 @@ export default function App() {
           share:
             idx === allNames.length - 1
               ? Number(
-                  (payload.amount - perPerson * (allNames.length - 1)).toFixed(2)
-                )
+                (payload.amount - perPerson * (allNames.length - 1)).toFixed(2)
+              )
               : perPerson,
           paid: name === 'You',
         }));
@@ -382,13 +402,24 @@ export default function App() {
 
     setExpenseDraft(null);
     setVaultStatus(getVaultStatus());
-    await loadUnlockedVaultData();
+    await loadUnlockedData();
   };
 
   const handleIgnorePendingNotification = async (notificationId) => {
+    triggerLayoutEase();
     await updateNotificationExpenseStatus(notificationId, 'ignored');
     setExpenseDraft(null);
-    await loadUnlockedVaultData();
+    await loadUnlockedData();
+  };
+
+  const handleClearAllPending = async () => {
+    triggerLayoutEase();
+    await Promise.all(
+      pendingNotifications.map((n) =>
+        updateNotificationExpenseStatus(n.id, 'ignored')
+      )
+    );
+    await loadUnlockedData();
   };
 
   const handleDeleteExpense = async (id) => {
@@ -400,10 +431,11 @@ export default function App() {
   const handleCreateSplit = async (splitPayload) => {
     await saveEncryptedSplit(splitPayload);
     setVaultStatus(getVaultStatus());
-    await loadUnlockedVaultData();
+    await loadUnlockedData();
   };
 
   const handleToggleParticipantPaid = async (split, participantId) => {
+    triggerLayoutEase();
     const nextParticipants = (split.participants || []).map((p) =>
       p.id === participantId ? { ...p, paid: !p.paid } : p
     );
@@ -413,7 +445,7 @@ export default function App() {
       participants: nextParticipants,
       settled: allPaid,
     });
-    await loadUnlockedVaultData();
+    await loadUnlockedData();
   };
 
   const handleDeleteSplit = async (id) => {
@@ -422,16 +454,8 @@ export default function App() {
     setVaultStatus(getVaultStatus());
   };
 
-  const handleDeleteNotification = async (id) => {
-    await deleteStoredNotification(id);
-    setNotifications((prev) => prev.filter((item) => item.id !== id));
-    setPendingNotifications((prev) => prev.filter((item) => item.id !== id));
-    setVaultStatus(getVaultStatus());
-  };
-
   const handleClearHistory = async () => {
     await clearStoredNotifications();
-    setNotifications([]);
     setPendingNotifications([]);
     setVaultStatus(getVaultStatus());
   };
@@ -450,59 +474,47 @@ export default function App() {
     });
   };
 
-  const openNextPendingExpense = () => {
-    if (pendingNotifications.length > 0) {
-      setExpenseDraft(buildDraftFromNotification(pendingNotifications[0]));
-    }
-  };
-
   return (
     <View style={styles.container}>
-      <StatusBar style="light" />
+      <StatusBar style="dark" />
 
       <View style={styles.header}>
         <View style={styles.headerTopRow}>
-          <View style={styles.titleBlock}>
-            <Text style={styles.heading}>Expense Vault</Text>
-            <Pressable
-              onPress={openNotificationListenerSettings}
-              disabled={!nativeAvailable}
-              style={styles.statusRow}
-            >
-              <View
-                style={[
-                  styles.statusDot,
-                  listenerEnabled && allowedPackages.length > 0
-                    ? styles.dotActive
-                    : listenerEnabled
-                      ? styles.dotIdle
-                      : styles.dotOff,
-                ]}
-              />
-              <Text style={styles.statusLabel}>
-                {legacyNativeBuild
-                  ? 'Native Rebuild Required (Run expo run:android)'
-                  : !nativeAvailable
-                    ? 'Requires Android Development Build'
-                    : !listenerEnabled
-                      ? 'Listener Disabled • Tap to Enable'
-                      : allowedPackages.length === 0
-                        ? 'Listener Enabled • Select Apps & Rules'
-                        : `Listening • ${allowedPackages.length} ${allowedPackages.length === 1 ? 'App' : 'Apps'} • ${listeningRules.length} ${listeningRules.length === 1 ? 'Rule' : 'Rules'}`}
-              </Text>
-            </Pressable>
-          </View>
-
+          <Text
+            style={[
+              styles.headerTitle,
+              fontsLoaded ? styles.headerTitleNunito : styles.headerTitleFallback,
+            ]}
+            accessibilityLabel="pickit"
+          >
+            pick<Text style={styles.headerTitleAccent}>i</Text>t
+          </Text>
           {nativeAvailable && vaultStatus.unlocked ? (
-            <View style={styles.headerActions}>
+            <View style={styles.topRightActions}>
+              {pendingNotifications.length > 0 ? (
+                <Pressable
+                  onPress={() => setSettingsVisible(true)}
+                  style={({ pressed }) => [
+                    styles.unreviewedCountPill,
+                    pressed && styles.btnPressed,
+                  ]}
+                  accessibilityLabel={`${pendingNotifications.length} unreviewed expenses`}
+                >
+                  <Text style={styles.unreviewedCountText}>
+                    {pendingNotifications.length}
+                  </Text>
+                </Pressable>
+              ) : null}
+
               <Pressable
-                onPress={() => setSettingsVisible(true)}
-                style={styles.iconPill}
+                onPress={() => setAppsModalVisible(true)}
+                style={({ pressed }) => [
+                  styles.topAppsBtn,
+                  pressed && styles.btnPressed,
+                ]}
+                accessibilityLabel="Monitored Apps"
               >
-                <Text style={styles.iconPillText}>Vault</Text>
-              </Pressable>
-              <Pressable onPress={handleLockVault} style={styles.lockPill}>
-                <Text style={styles.lockPillText}>Lock</Text>
+                <AppsGridIcon color={PASTEL_THEME.ink} size={22} />
               </Pressable>
             </View>
           ) : null}
@@ -523,7 +535,7 @@ export default function App() {
             style={styles.overlayBanner}
           >
             <Text style={styles.overlayBannerText}>
-              Background Auto-Popup is off. Tap here to allow &quot;Display over other apps&quot; so Rs. alerts pop up over any screen.
+              Floating Popup is off. Tap here to allow &quot;Display over other apps&quot;.
             </Text>
           </Pressable>
         ) : null}
@@ -538,86 +550,114 @@ export default function App() {
           </Text>
           <Text style={styles.unavailableBody}>
             {legacyNativeBuild
-              ? 'Your installed APK is missing the updated native expense tracker, keyword rules, and encrypted DB methods. Rebuild and reinstall by running: npx expo run:android'
-              : 'NotificationListenerService and on-device AES-256-GCM / RSA-2048 vault encryption require an Android development build (`npx expo run:android`).'}
+              ? 'Your installed APK is missing the updated native features. Rebuild and reinstall by running: npx expo run:android'
+              : 'NotificationListenerService requires an Android development build (`npx expo run:android`).'}
           </Text>
         </View>
       ) : !vaultStatus.unlocked ? (
         <VaultScreen
           configured={vaultStatus.configured}
           storedCount={vaultStatus.storedCount}
-          onSetup={handleSetupVault}
-          onUnlock={handleUnlockVault}
-          onResetVault={handleResetVault}
+          onSetup={handleSetupPin}
+          onUnlock={handleUnlockApp}
+          onResetVault={handleResetAppData}
         />
       ) : (
         <View style={styles.mainContent}>
-          <View style={styles.tabBar}>
-            {[
-              { key: 'expenses', label: 'Expenses' },
-              { key: 'splits', label: `Splits (${splits.length})` },
-              { key: 'history', label: `History (${notifications.length})` },
-              { key: 'apps', label: `Apps (${allowedPackages.length})` },
-            ].map((tab) => {
-              const active = activeTab === tab.key;
-              return (
-                <Pressable
-                  key={tab.key}
-                  onPress={() => setActiveTab(tab.key)}
-                  style={[styles.tabBtn, active && styles.tabBtnActive]}
-                >
-                  <Text
-                    style={[styles.tabText, active && styles.tabTextActive]}
-                    numberOfLines={1}
-                  >
-                    {tab.label}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
+          <Animated.View
+            style={[
+              styles.tabBody,
+              {
+                opacity: tabContentAnim,
+                transform: [
+                  {
+                    translateY: tabContentAnim.interpolate({
+                      inputRange: [0, 1],
+                      outputRange: [10, 0],
+                    }),
+                  },
+                ],
+              },
+            ]}
+          >
+            {activeTab === 'expenses' ? (
+              <ExpensesTab
+                expenses={expenses}
+                onDeleteExpense={handleDeleteExpense}
+              />
+            ) : (
+              <SplitsTab
+                splits={splits}
+                onCreateSplit={handleCreateSplit}
+                onToggleParticipantPaid={handleToggleParticipantPaid}
+                onDeleteSplit={handleDeleteSplit}
+                onOpenPaymentApp={openExternalApp}
+              />
+            )}
+          </Animated.View>
 
-          {activeTab === 'expenses' ? (
-            <ExpensesTab
-              expenses={expenses}
-              pendingCount={pendingNotifications.length}
-              onOpenAddExpense={openAddManualExpense}
-              onReviewPending={openNextPendingExpense}
-              onDeleteExpense={handleDeleteExpense}
-            />
-          ) : activeTab === 'splits' ? (
-            <SplitsTab
-              splits={splits}
-              onCreateSplit={handleCreateSplit}
-              onToggleParticipantPaid={handleToggleParticipantPaid}
-              onDeleteSplit={handleDeleteSplit}
-              onOpenPaymentApp={openExternalApp}
-            />
-          ) : activeTab === 'history' ? (
-            <HistoryTab
-              notifications={notifications}
-              allowedPackages={allowedPackages}
-              appsByPackage={appsByPackage}
-              listenerEnabled={listenerEnabled}
-              onOpenSettings={openNotificationListenerSettings}
-              onSwitchToAppsTab={() => setActiveTab('apps')}
-              onTrackExpenseFromNotification={(notif) =>
-                setExpenseDraft(buildDraftFromNotification(notif))
-              }
-              onDeleteNotification={handleDeleteNotification}
-            />
-          ) : (
-            <AppsTab
-              apps={installedApps}
-              loadingApps={loadingApps}
-              allowedPackages={allowedPackages}
-              listeningRules={listeningRules}
-              onTogglePackage={handleTogglePackage}
-              onClearAllPackages={handleClearAllPackages}
-              onRefreshApps={loadApps}
-              onSaveRulesForApp={handleSaveRulesForApp}
-            />
-          )}
+          <View style={styles.bottomDock}>
+            <Pressable
+              onPress={openAddManualExpense}
+              style={({ pressed }) => [
+                styles.bottomAddBtn,
+                pressed && styles.btnPressed,
+              ]}
+              accessibilityLabel="Add Expense"
+            >
+              <PlusIcon color={PASTEL_THEME.ink} size={20} />
+            </Pressable>
+
+            <View
+              style={styles.bottomTabBar}
+              onLayout={(e) => setTabBarWidth(e.nativeEvent.layout.width)}
+            >
+              {tabBarWidth > 0 ? (
+                <Animated.View
+                  pointerEvents="none"
+                  style={[
+                    styles.tabIndicator,
+                    {
+                      width: (tabBarWidth - 8) / 2,
+                      transform: [{ translateX: tabIndicatorX }],
+                    },
+                  ]}
+                />
+              ) : null}
+
+              {[
+                { key: 'expenses', label: 'Expenses' },
+                { key: 'splits', label: `Splits (${splits.length})` },
+              ].map((tab) => {
+                const active = activeTab === tab.key;
+                return (
+                  <Pressable
+                    key={tab.key}
+                    onPress={() => setActiveTab(tab.key)}
+                    style={styles.tabBtn}
+                  >
+                    <Text
+                      style={[styles.tabText, active && styles.tabTextActive]}
+                      numberOfLines={1}
+                    >
+                      {tab.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            <Pressable
+              onPress={() => setSettingsVisible(true)}
+              style={({ pressed }) => [
+                styles.bottomSettingsBtn,
+                pressed && styles.btnPressed,
+              ]}
+              accessibilityLabel="Settings"
+            >
+              <SettingsIcon color={PASTEL_THEME.bg} size={20} />
+            </Pressable>
+          </View>
         </View>
       )}
 
@@ -630,12 +670,37 @@ export default function App() {
         onSaveExpense={handleSaveExpense}
       />
 
-      <SettingsModal
+      <AppsModal
+        visible={appsModalVisible}
+        apps={installedApps}
+        loadingApps={loadingApps}
+        allowedPackages={allowedPackages}
+        onClose={() => setAppsModalVisible(false)}
+        onTogglePackage={handleTogglePackage}
+      />
+
+      <AppSettingsModal
         visible={settingsVisible}
+        apps={installedApps}
+        allowedPackages={allowedPackages}
+        appsByPackage={appsByPackage}
+        pendingNotifications={pendingNotifications}
+        listeningRules={listeningRules}
+        listenerEnabled={listenerEnabled}
+        overlayEnabled={overlayEnabled}
         onClose={() => setSettingsVisible(false)}
+        onOpenListenerSettings={openNotificationListenerSettings}
+        onOpenOverlaySettings={openOverlaySettings}
+        onTrackExpenseFromNotification={(notif) =>
+          setExpenseDraft(buildDraftFromNotification(notif))
+        }
+        onIgnorePendingNotification={handleIgnorePendingNotification}
+        onClearAllPending={handleClearAllPending}
+        onSaveRulesForApp={handleSaveRulesForApp}
         onChangePassphrase={changeVaultPassphrase}
         onClearHistory={handleClearHistory}
-        onResetVault={handleResetVault}
+        onLockApp={handleLockApp}
+        onResetAppData={handleResetAppData}
       />
     </View>
   );
@@ -647,158 +712,183 @@ const topPadding =
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: DARK_THEME.bg,
+    backgroundColor: PASTEL_THEME.bg,
     paddingTop: topPadding,
     paddingHorizontal: 16,
   },
   header: {
-    marginBottom: 12,
+    marginBottom: 6,
   },
   headerTopRow: {
+    minHeight: 44,
     flexDirection: 'row',
     justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    gap: 10,
+    alignItems: 'center',
   },
-  titleBlock: {
-    flex: 1,
+  headerTitle: {
+    fontSize: 28,
+    lineHeight: 34,
+    letterSpacing: -0.6,
+    color: '#132238',
   },
-  heading: {
-    fontSize: 23,
+  headerTitleNunito: {
+    fontFamily: 'Nunito_800ExtraBold',
+  },
+  headerTitleFallback: {
+    fontFamily: FONT_FAMILY.medium,
+    fontSize: 26,
     fontWeight: '800',
-    letterSpacing: -0.4,
-    color: DARK_THEME.textPrimary,
+    letterSpacing: -0.7,
+    color: PASTEL_THEME.textPrimary,
   },
-  statusRow: {
+  headerTitleAccent: {
+    color: '#36B597',
+  },
+  topRightActions: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 7,
-    marginTop: 4,
-  },
-  statusDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-  },
-  dotActive: {
-    backgroundColor: DARK_THEME.accent,
-  },
-  dotIdle: {
-    backgroundColor: DARK_THEME.warning,
-  },
-  dotOff: {
-    backgroundColor: DARK_THEME.danger,
-  },
-  statusLabel: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: DARK_THEME.textSecondary,
-  },
-  headerActions: {
-    flexDirection: 'row',
     gap: 8,
   },
-  iconPill: {
-    backgroundColor: DARK_THEME.surface,
+  unreviewedCountPill: {
+    minWidth: 28,
+    height: 28,
+    paddingHorizontal: 8,
+    borderRadius: 14,
+    backgroundColor: PASTEL_THEME.butter,
     borderWidth: 1,
-    borderColor: DARK_THEME.border,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 999,
+    borderColor: PASTEL_THEME.borderStrong,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  iconPillText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: DARK_THEME.textPrimary,
-  },
-  lockPill: {
-    backgroundColor: DARK_THEME.accent,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 999,
-  },
-  lockPillText: {
-    fontSize: 12,
+  unreviewedCountText: {
+    color: PASTEL_THEME.ink,
+    fontSize: 13,
     fontWeight: '800',
-    color: DARK_THEME.bg,
+    fontVariant: ['tabular-nums'],
+  },
+  topAppsBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: 15,
+    backgroundColor: PASTEL_THEME.surface,
+    borderWidth: 1,
+    borderColor: PASTEL_THEME.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  btnPressed: {
+    transform: [{ scale: 0.94 }],
+    opacity: 0.85,
   },
   permissionBanner: {
     marginTop: 10,
-    backgroundColor: DARK_THEME.dangerBg,
+    backgroundColor: PASTEL_THEME.dangerBg,
     borderWidth: 1,
-    borderColor: DARK_THEME.dangerBorder,
-    borderRadius: 12,
+    borderColor: PASTEL_THEME.dangerBorder,
+    borderRadius: 14,
     paddingHorizontal: 12,
     paddingVertical: 10,
   },
   permissionBannerText: {
     fontSize: 13,
     fontWeight: '600',
-    color: DARK_THEME.danger,
+    color: PASTEL_THEME.danger,
   },
   overlayBanner: {
     marginTop: 10,
-    backgroundColor: DARK_THEME.warningBg,
+    backgroundColor: PASTEL_THEME.butterSoft,
     borderWidth: 1,
-    borderColor: DARK_THEME.warning,
-    borderRadius: 12,
+    borderColor: PASTEL_THEME.butter,
+    borderRadius: 14,
     paddingHorizontal: 12,
     paddingVertical: 10,
   },
   overlayBannerText: {
     fontSize: 12,
-    fontWeight: '600',
-    color: DARK_THEME.warning,
+    fontWeight: '700',
+    color: PASTEL_THEME.butterInk,
   },
   mainContent: {
     flex: 1,
   },
-  tabBar: {
+  tabBody: {
+    flex: 1,
+  },
+  bottomDock: {
     flexDirection: 'row',
-    backgroundColor: DARK_THEME.surface,
-    borderWidth: 1,
-    borderColor: DARK_THEME.border,
-    borderRadius: 14,
+    alignItems: 'center',
+    backgroundColor: PASTEL_THEME.ink,
+    borderRadius: 22,
+    padding: 6,
+    gap: 8,
+    marginTop: 6,
+    marginBottom: 14,
+  },
+  bottomAddBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: 16,
+    backgroundColor: PASTEL_THEME.mint,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  bottomTabBar: {
+    flex: 1,
+    flexDirection: 'row',
+    position: 'relative',
+    backgroundColor: PASTEL_THEME.inkSoft,
+    borderRadius: 16,
     padding: 4,
-    marginBottom: 12,
-    gap: 3,
+    height: 44,
+  },
+  tabIndicator: {
+    position: 'absolute',
+    top: 4,
+    bottom: 4,
+    left: 4,
+    backgroundColor: PASTEL_THEME.butter,
+    borderRadius: 12,
   },
   tabBtn: {
     flex: 1,
-    paddingVertical: 8,
-    paddingHorizontal: 4,
-    borderRadius: 10,
+    borderRadius: 12,
     alignItems: 'center',
-  },
-  tabBtnActive: {
-    backgroundColor: DARK_THEME.surfaceElevated,
+    justifyContent: 'center',
   },
   tabText: {
-    fontSize: 11,
+    fontSize: 13,
     fontWeight: '600',
-    color: DARK_THEME.textSecondary,
+    color: 'rgba(246, 244, 236, 0.72)',
   },
   tabTextActive: {
-    color: DARK_THEME.accentBright,
-    fontWeight: '700',
+    color: PASTEL_THEME.ink,
+    fontWeight: '800',
+  },
+  bottomSettingsBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: 16,
+    backgroundColor: PASTEL_THEME.inkSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   unavailableCard: {
-    backgroundColor: DARK_THEME.surface,
-    borderRadius: 18,
+    backgroundColor: PASTEL_THEME.surface,
+    borderRadius: 20,
     padding: 20,
     borderWidth: 1,
-    borderColor: DARK_THEME.border,
+    borderColor: PASTEL_THEME.border,
     marginTop: 20,
   },
   unavailableTitle: {
     fontSize: 17,
-    fontWeight: '700',
-    color: DARK_THEME.textPrimary,
+    fontWeight: '800',
+    color: PASTEL_THEME.textPrimary,
     marginBottom: 8,
   },
   unavailableBody: {
     fontSize: 14,
     lineHeight: 20,
-    color: DARK_THEME.textSecondary,
+    color: PASTEL_THEME.textSecondary,
   },
 });

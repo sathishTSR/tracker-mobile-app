@@ -1,9 +1,11 @@
 {
-  "name": "tracker-mobile-app",
+  "name": "pickit",
   "version": "1.0.0",
   "main": "index.js",
   "dependencies": {
+    "@expo-google-fonts/nunito": "^0.4.2",
     "expo": "~58.1.1",
+    "expo-font": "~58.0.12",
     "expo-status-bar": "~58.0.5",
     "react": "19.3.0",
     "react-dom": "19.3.0",

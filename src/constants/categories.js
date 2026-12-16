@@ -1,58 +1,72 @@
 export const EXPENSE_CATEGORIES = [
   {
     name: 'Groceries',
-    color: '#0F766E',
+    color: '#A7D3C2',
+    inkColor: '#1B4D3E',
     subcategories: ['Veggies', 'Raw items', 'Dairy products', 'Batter'],
   },
   {
     name: 'Tea / Coffee',
-    color: '#92400E',
+    color: '#E7B98A',
+    inkColor: '#5C3814',
     subcategories: ['Tea', 'Coffee'],
   },
   {
     name: 'Snacks',
-    color: '#D97706',
+    color: '#EBD66E',
+    inkColor: '#5E4E0B',
     subcategories: ['Chips', 'Biscuits', 'Other'],
   },
   {
     name: 'Meal',
-    color: '#DC2626',
+    color: '#EBA69B',
+    inkColor: '#69251C',
     subcategories: ['Breakfast', 'Lunch', 'Dinner'],
   },
   {
     name: 'Petrol',
-    color: '#1D4ED8',
+    color: '#9EC3DF',
+    inkColor: '#1E4663',
     subcategories: ['Fuel'],
   },
   {
     name: 'Gym',
-    color: '#4338CA',
+    color: '#C3B8DF',
+    inkColor: '#3B2F63',
     subcategories: ['Membership', 'Gear / Supplements'],
   },
   {
     name: 'Protein',
-    color: '#B91C1C',
+    color: '#D8A29C',
+    inkColor: '#5B231E',
     subcategories: ['Chicken', 'Egg', 'Other'],
   },
   {
     name: 'Dress',
-    color: '#7C3AED',
+    color: '#C8C496',
+    inkColor: '#484521',
     subcategories: ['Clothing', 'Footwear / Accessories'],
   },
   {
     name: 'Split Paid',
-    color: '#059669',
+    color: '#97C9A6',
+    inkColor: '#1D4D2D',
     subcategories: ['Settlement', 'Shared Bill'],
   },
   {
     name: 'Other',
-    color: '#4B5563',
+    color: '#D6D3C6',
+    inkColor: '#3D3C36',
     subcategories: ['General'],
   },
 ];
 
 export const CATEGORY_COLOR_MAP = Object.fromEntries(
   EXPENSE_CATEGORIES.map((c) => [c.name, c.color])
+);
+
+export const CATEGORY_INK_MAP = Object.fromEntries(
+  EXPENSE_CATEGORIES.map((c) => [c.name, c.inkColor])
 );
 
 export const PAYMENT_APPS = [
@@ -97,4 +111,15 @@ export function formatINR(value) {
     minimumFractionDigits: num % 1 === 0 ? 0 : 2,
     maximumFractionDigits: 2,
   })}`;
+}
+
+export function formatCompactINR(value) {
+  const num = Number(value) || 0;
+  if (num >= 100000) {
+    return `₹${(num / 100000).toFixed(1)}L`;
+  }
+  if (num >= 1000) {
+    return `₹${(num / 1000).toFixed(1)}k`;
+  }
+  return formatINR(num);
 }

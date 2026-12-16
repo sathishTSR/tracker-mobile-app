@@ -1,20 +1,30 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
-  Modal,
+  Animated,
+  Easing,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
-import { CATEGORY_COLOR_MAP, formatINR } from '../constants/categories';
-import { DARK_THEME } from '../constants/theme';
+import {
+  CATEGORY_COLOR_MAP,
+  CATEGORY_INK_MAP,
+  formatCompactINR,
+  formatINR,
+} from '../constants/categories';
+import { CHART_PALETTE, PASTEL_THEME } from '../constants/theme';
+import { triggerLayoutEase } from '../utils/animations';
 import { formatFullTimestamp, formatTime } from '../utils/formatters';
+import { CloseButton } from './CloseButton';
+import { DonutChart } from './DonutChart';
+import { SmoothBottomSheetModal } from './SmoothBottomSheetModal';
 
 const PERIOD_OPTIONS = [
   { key: 'today', label: 'Today' },
-  { key: '7d', label: '7D' },
-  { key: '30d', label: '30D' },
+  { key: '7d', label: 'Week' },
+  { key: '30d', label: 'Month' },
   { key: 'all', label: 'All' },
 ];
 
@@ -24,16 +34,43 @@ const SPLIT_FILTERS = [
   { key: 'split', label: 'Split' },
 ];
 
-export function ExpensesTab({
-  expenses,
-  pendingCount,
-  onOpenAddExpense,
-  onReviewPending,
-  onDeleteExpense,
-}) {
+function AnimatedVerticalBar({ heightPct, color }) {
+  const [anim] = useState(() => new Animated.Value(0));
+
+  useEffect(() => {
+    Animated.timing(anim, {
+      toValue: heightPct,
+      duration: 460,
+      easing: Easing.bezier(0.22, 1, 0.36, 1),
+      useNativeDriver: false,
+    }).start();
+  }, [heightPct, anim]);
+
+  return (
+    <Animated.View
+      style={[
+        styles.barFill,
+        {
+          height: anim.interpolate({
+            inputRange: [0, 100],
+            outputRange: ['0%', '100%'],
+          }),
+          backgroundColor: color,
+        },
+      ]}
+    />
+  );
+}
+
+export function ExpensesTab({ expenses, onDeleteExpense }) {
   const [period, setPeriod] = useState('30d');
   const [splitFilter, setSplitFilter] = useState('all');
   const [inspectedExpense, setInspectedExpense] = useState(null);
+  const [cachedExpense, setCachedExpense] = useState(null);
+  if (inspectedExpense && inspectedExpense !== cachedExpense) {
+    setCachedExpense(inspectedExpense);
+  }
+  const modalExpense = inspectedExpense || cachedExpense;
 
   const periodExpenses = useMemo(() => {
     const now = new Date();
@@ -90,6 +127,15 @@ export function ExpensesTab({
     return { total, personal, split, personalPct, splitPct };
   }, [periodExpenses]);
 
+  const filteredTotal = useMemo(
+    () =>
+      filteredExpenses.reduce(
+        (acc, item) => acc + (Number(item.amount) || 0),
+        0
+      ),
+    [filteredExpenses]
+  );
+
   const categoryBreakdown = useMemo(() => {
     const map = new Map();
     let total = 0;
@@ -102,11 +148,14 @@ export function ExpensesTab({
     }
 
     return Array.from(map.entries())
-      .map(([name, amount]) => ({
+      .map(([name, amount], index) => ({
         name,
         amount,
         pct: total > 0 ? Math.round((amount / total) * 100) : 0,
-        color: CATEGORY_COLOR_MAP[name] || '#4B5563',
+        color:
+          CHART_PALETTE[index % CHART_PALETTE.length] ||
+          CATEGORY_COLOR_MAP[name] ||
+          PASTEL_THEME.mint,
       }))
       .sort((a, b) => b.amount - a.amount);
   }, [filteredExpenses]);
@@ -128,9 +177,18 @@ export function ExpensesTab({
       });
     }
     const max = Math.max(...days.map((d) => d.amount), 1);
-    return days.map((d) => ({
+    return days.map((d, idx) => ({
       ...d,
-      heightPct: Math.max(d.amount > 0 ? 10 : 3, Math.round((d.amount / max) * 100)),
+      color:
+        d.amount > 0
+          ? idx === 6
+            ? PASTEL_THEME.ink
+            : PASTEL_THEME.butter
+          : PASTEL_THEME.surfaceAlt,
+      heightPct: Math.max(
+        d.amount > 0 ? 12 : 4,
+        Math.round((d.amount / max) * 100)
+      ),
     }));
   }, [filteredExpenses]);
 
@@ -140,48 +198,41 @@ export function ExpensesTab({
       contentContainerStyle={styles.scrollContent}
       showsVerticalScrollIndicator={false}
     >
-      {pendingCount > 0 ? (
-        <Pressable onPress={onReviewPending} style={styles.pendingBanner}>
-          <View style={styles.pendingLeft}>
-            <View style={styles.pendingDot} />
-            <Text style={styles.pendingText}>
-              {pendingCount} detected {pendingCount === 1 ? 'expense' : 'expenses'} waiting to categorize
-            </Text>
-          </View>
-          <Text style={styles.pendingAction}>Review →</Text>
-        </Pressable>
-      ) : null}
-
-      <View style={styles.topActionsRow}>
-        <View style={styles.periodChips}>
-          {PERIOD_OPTIONS.map((opt) => {
-            const active = period === opt.key;
-            return (
-              <Pressable
-                key={opt.key}
-                onPress={() => setPeriod(opt.key)}
-                style={[styles.chip, active && styles.chipActive]}
+      {/* Underlined Period Selector (reference style) */}
+      <View style={styles.periodRow}>
+        {PERIOD_OPTIONS.map((opt) => {
+          const active = period === opt.key;
+          return (
+            <Pressable
+              key={opt.key}
+              onPress={() => {
+                triggerLayoutEase();
+                setPeriod(opt.key);
+              }}
+              style={styles.periodTab}
+            >
+              <Text
+                style={[styles.periodText, active && styles.periodTextActive]}
               >
-                <Text style={[styles.chipText, active && styles.chipTextActive]}>
-                  {opt.label}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
-
-        <Pressable onPress={onOpenAddExpense} style={styles.addBtn}>
-          <Text style={styles.addBtnText}>+ Add Expense</Text>
-        </Pressable>
+                {opt.label}
+              </Text>
+              {active ? <View style={styles.periodUnderline} /> : null}
+            </Pressable>
+          );
+        })}
       </View>
 
-      <View style={styles.heroCard}>
+      {/* Mint Card Hero (reference card style) */}
+      <View style={styles.mintHeroCard}>
+        <View style={styles.heroCircleDecor} pointerEvents="none" />
         <View style={styles.heroHeader}>
-          <Text style={styles.heroLabel}>OVERALL SPEND</Text>
-          <Text style={styles.heroCount}>
-            {periodExpenses.length}{' '}
-            {periodExpenses.length === 1 ? 'entry' : 'entries'}
-          </Text>
+          <Text style={styles.heroLabel}>Overall Spend</Text>
+          <View style={styles.heroCountPill}>
+            <Text style={styles.heroCount}>
+              {periodExpenses.length}{' '}
+              {periodExpenses.length === 1 ? 'entry' : 'entries'}
+            </Text>
+          </View>
         </View>
 
         <Text style={styles.heroAmount}>{formatINR(totals.total)}</Text>
@@ -200,27 +251,33 @@ export function ExpensesTab({
 
         <View style={styles.heroMetaRow}>
           <View style={styles.legendItem}>
-            <View style={[styles.legendDot, { backgroundColor: '#FFFFFF' }]} />
+            <View style={[styles.legendDot, { backgroundColor: PASTEL_THEME.ink }]} />
             <Text style={styles.legendText}>
-              Personal {formatINR(totals.personal)} ({totals.personalPct}%)
+              Personal {formatCompactINR(totals.personal)} ({totals.personalPct}%)
             </Text>
           </View>
           <View style={styles.legendItem}>
-            <View style={[styles.legendDot, { backgroundColor: '#10B981' }]} />
+            <View
+              style={[styles.legendDot, { backgroundColor: PASTEL_THEME.butter }]}
+            />
             <Text style={styles.legendText}>
-              Split {formatINR(totals.split)} ({totals.splitPct}%)
+              Split {formatCompactINR(totals.split)} ({totals.splitPct}%)
             </Text>
           </View>
         </View>
       </View>
 
+      {/* Split Filter Pills */}
       <View style={styles.splitFilterRow}>
         {SPLIT_FILTERS.map((opt) => {
           const active = splitFilter === opt.key;
           return (
             <Pressable
               key={opt.key}
-              onPress={() => setSplitFilter(opt.key)}
+              onPress={() => {
+                triggerLayoutEase();
+                setSplitFilter(opt.key);
+              }}
               style={[styles.filterPill, active && styles.filterPillActive]}
             >
               <Text
@@ -236,24 +293,72 @@ export function ExpensesTab({
         })}
       </View>
 
+      {/* Donut Chart + 2-Column Category Tiles (reference layout) */}
+      <View style={styles.chartCard}>
+        <View style={styles.chartHeaderRow}>
+          <Text style={styles.chartTitle}>Spend Breakdown</Text>
+          <View style={styles.mediumHighlightPill}>
+            <Text style={styles.mediumHighlightText}>
+              {categoryBreakdown.length} categories
+            </Text>
+          </View>
+        </View>
+
+        <DonutChart
+          segments={categoryBreakdown}
+          centerValue={
+            filteredTotal > 0 ? `-${formatCompactINR(filteredTotal)}` : '₹0'
+          }
+          centerLabel={splitFilter === 'all' ? 'total' : splitFilter}
+        />
+
+        {categoryBreakdown.length === 0 ? (
+          <Text style={styles.emptyChartText}>
+            No expenses recorded for this filter yet.
+          </Text>
+        ) : (
+          <View style={styles.categoryGrid}>
+            {categoryBreakdown.map((cat) => (
+              <View key={cat.name} style={styles.catTile}>
+                <View
+                  style={[styles.catPctBubble, { backgroundColor: cat.color }]}
+                >
+                  <Text
+                    style={[
+                      styles.catPctText,
+                      cat.color === PASTEL_THEME.ink && { color: '#FFFFFF' },
+                    ]}
+                  >
+                    {cat.pct}%
+                  </Text>
+                </View>
+                <View style={styles.catTileBottom}>
+                  <Text style={styles.catTileName} numberOfLines={1}>
+                    {cat.name}
+                  </Text>
+                  <Text style={styles.catTileAmount}>
+                    -{formatCompactINR(cat.amount)}
+                  </Text>
+                </View>
+              </View>
+            ))}
+          </View>
+        )}
+      </View>
+
+      {/* 7-Day Spend Trend */}
       <View style={styles.chartCard}>
         <Text style={styles.chartTitle}>7-Day Spend Trend</Text>
         <View style={styles.barChartRow}>
           {dailyBars.map((bar) => (
             <View key={bar.key} style={styles.barCol}>
               <Text style={styles.barValue} numberOfLines={1}>
-                {bar.amount > 0 ? formatINR(bar.amount) : ''}
+                {bar.amount > 0 ? formatCompactINR(bar.amount) : ''}
               </Text>
               <View style={styles.barTrack}>
-                <View
-                  style={[
-                    styles.barFill,
-                    {
-                      height: `${bar.heightPct}%`,
-                      backgroundColor:
-                        bar.amount > 0 ? DARK_THEME.accent : DARK_THEME.surfaceElevated,
-                    },
-                  ]}
+                <AnimatedVerticalBar
+                  heightPct={bar.heightPct}
+                  color={bar.color}
                 />
               </View>
               <Text style={styles.barDay}>{bar.label}</Text>
@@ -262,67 +367,38 @@ export function ExpensesTab({
         </View>
       </View>
 
-      <View style={styles.chartCard}>
-        <Text style={styles.chartTitle}>Category Breakdown</Text>
-        {categoryBreakdown.length === 0 ? (
-          <Text style={styles.emptyChartText}>
-            No expenses recorded for this filter yet.
-          </Text>
-        ) : (
-          <View style={styles.catList}>
-            {categoryBreakdown.map((cat) => (
-              <View key={cat.name} style={styles.catRow}>
-                <View style={styles.catLabelRow}>
-                  <View style={styles.catNameWrap}>
-                    <View
-                      style={[styles.catDot, { backgroundColor: cat.color }]}
-                    />
-                    <Text style={styles.catName}>{cat.name}</Text>
-                  </View>
-                  <Text style={styles.catAmount}>
-                    {formatINR(cat.amount)} ({cat.pct}%)
-                  </Text>
-                </View>
-                <View style={styles.catBarBg}>
-                  <View
-                    style={[
-                      styles.catBarFill,
-                      {
-                        width: `${Math.max(cat.pct, 4)}%`,
-                        backgroundColor: cat.color,
-                      },
-                    ]}
-                  />
-                </View>
-              </View>
-            ))}
-          </View>
-        )}
-      </View>
-
       <Text style={styles.listHeading}>
-        Saved Encrypted Expenses ({filteredExpenses.length})
+        Transactions ({filteredExpenses.length})
       </Text>
 
       {filteredExpenses.length === 0 ? (
         <View style={styles.emptyCard}>
           <Text style={styles.emptyText}>
-            Add a manual expense or configure a keyword rule on Gmail / Messages to automatically pop up and save Rs. expenses here.
+            Tap + on the bottom left to add an expense, or enable apps from the top right to track notifications automatically.
           </Text>
         </View>
       ) : (
         filteredExpenses.map((item) => {
-          const color = CATEGORY_COLOR_MAP[item.category] || '#4B5563';
+          const badgeBg =
+            CATEGORY_COLOR_MAP[item.category] || PASTEL_THEME.surfaceAlt;
+          const badgeInk =
+            CATEGORY_INK_MAP[item.category] || PASTEL_THEME.textPrimary;
+
           return (
             <Pressable
               key={item.id}
               onPress={() => setInspectedExpense(item)}
-              style={styles.expenseCard}
+              style={({ pressed }) => [
+                styles.expenseCard,
+                pressed && styles.cardPressed,
+              ]}
             >
               <View style={styles.expenseTopRow}>
                 <View style={styles.expenseTags}>
-                  <View style={[styles.catBadge, { backgroundColor: color }]}>
-                    <Text style={styles.catBadgeText}>{item.category}</Text>
+                  <View style={[styles.catBadge, { backgroundColor: badgeBg }]}>
+                    <Text style={[styles.catBadgeText, { color: badgeInk }]}>
+                      {item.category}
+                    </Text>
                   </View>
                   {item.subcategory ? (
                     <View style={styles.subBadge}>
@@ -337,7 +413,7 @@ export function ExpensesTab({
                 </View>
 
                 <Text style={styles.expenseAmount}>
-                  {formatINR(item.amount)}
+                  -{formatINR(item.amount)}
                 </Text>
               </View>
 
@@ -345,7 +421,7 @@ export function ExpensesTab({
                 <Text style={styles.expenseSubline} numberOfLines={1}>
                   {[item.merchant, item.note, item.sourceApp]
                     .filter(Boolean)
-                    .join(' • ') || 'Encrypted entry'}
+                    .join(' • ') || 'Saved expense'}
                 </Text>
                 <Text style={styles.expenseTime}>{formatTime(item.spentAt)}</Text>
               </View>
@@ -354,90 +430,60 @@ export function ExpensesTab({
         })
       )}
 
-      <Modal
+      <SmoothBottomSheetModal
         visible={inspectedExpense != null}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setInspectedExpense(null)}
+        onClose={() => setInspectedExpense(null)}
+        sheetStyle={styles.modalCard}
       >
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalCard}>
-            {inspectedExpense ? (
-              <ScrollView showsVerticalScrollIndicator={false}>
-                <View style={styles.modalHeader}>
-                  <Text style={styles.modalTitle}>
-                    {inspectedExpense.category}
-                    {inspectedExpense.subcategory
-                      ? ` • ${inspectedExpense.subcategory}`
-                      : ''}
-                  </Text>
-                  <Pressable
-                    onPress={() => setInspectedExpense(null)}
-                    style={styles.modalCloseBtn}
-                  >
-                    <Text style={styles.modalCloseText}>Close</Text>
-                  </Pressable>
-                </View>
+        {modalExpense ? (
+          <ScrollView showsVerticalScrollIndicator={false}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>
+                {modalExpense.category}
+                {modalExpense.subcategory
+                  ? ` • ${modalExpense.subcategory}`
+                  : ''}
+              </Text>
+              <CloseButton onPress={() => setInspectedExpense(null)} />
+            </View>
 
-                <Text style={styles.modalAmount}>
-                  {formatINR(inspectedExpense.amount)}
-                </Text>
-                <Text style={styles.modalMeta}>
-                  {formatFullTimestamp(inspectedExpense.spentAt)} •{' '}
-                  {inspectedExpense.isSplit ? 'Split Expense' : 'Personal Expense'}
-                </Text>
+            <Text style={styles.modalAmount}>
+              {formatINR(modalExpense.amount)}
+            </Text>
+            <Text style={styles.modalMeta}>
+              {formatFullTimestamp(modalExpense.spentAt)} •{' '}
+              {modalExpense.isSplit ? 'Split Expense' : 'Personal Expense'}
+            </Text>
 
-                {inspectedExpense.merchant ? (
-                  <Text style={styles.modalDetail}>
-                    Merchant: {inspectedExpense.merchant}
-                  </Text>
-                ) : null}
-                {inspectedExpense.note ? (
-                  <Text style={styles.modalDetail}>
-                    Note: {inspectedExpense.note}
-                  </Text>
-                ) : null}
-                {inspectedExpense.sourceApp ? (
-                  <Text style={styles.modalDetail}>
-                    Source: {inspectedExpense.sourceApp}
-                  </Text>
-                ) : null}
-
-                {inspectedExpense.encryptedMeta ? (
-                  <View style={styles.cryptoBox}>
-                    <Text style={styles.cryptoBoxHeading}>
-                      ENCRYPTED ON-DEVICE RECORD
-                    </Text>
-                    <Text style={styles.cryptoLine}>
-                      Cipher: {inspectedExpense.encryptedMeta.cipher}
-                    </Text>
-                    <Text style={styles.cryptoLine}>
-                      IV: {inspectedExpense.encryptedMeta.ivPreview}...
-                    </Text>
-                    <Text style={styles.cryptoLine}>
-                      Wrapped Key: {inspectedExpense.encryptedMeta.dekPreview}...
-                    </Text>
-                    <Text style={styles.cryptoLine}>
-                      Ciphertext: {inspectedExpense.encryptedMeta.ciphertextPreview}...
-                    </Text>
-                  </View>
-                ) : null}
-
-                <Pressable
-                  onPress={() => {
-                    const id = inspectedExpense.id;
-                    setInspectedExpense(null);
-                    onDeleteExpense(id);
-                  }}
-                  style={styles.deleteBtn}
-                >
-                  <Text style={styles.deleteBtnText}>Delete Expense</Text>
-                </Pressable>
-              </ScrollView>
+            {modalExpense.merchant ? (
+              <Text style={styles.modalDetail}>
+                Merchant: {modalExpense.merchant}
+              </Text>
             ) : null}
-          </View>
-        </View>
-      </Modal>
+            {modalExpense.note ? (
+              <Text style={styles.modalDetail}>
+                Note: {modalExpense.note}
+              </Text>
+            ) : null}
+            {modalExpense.sourceApp ? (
+              <Text style={styles.modalDetail}>
+                Source: {modalExpense.sourceApp}
+              </Text>
+            ) : null}
+
+            <Pressable
+              onPress={() => {
+                const id = modalExpense.id;
+                setInspectedExpense(null);
+                onDeleteExpense(id);
+              }}
+              style={styles.deleteBtn}
+            >
+              <Text style={styles.deleteBtnText}>Delete Expense</Text>
+            </Pressable>
+          </ScrollView>
+        ) : null}
+      </SmoothBottomSheetModal>
     </ScrollView>
   );
 }
@@ -447,92 +493,52 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   scrollContent: {
-    paddingBottom: 28,
+    paddingBottom: 24,
   },
-  pendingBanner: {
+  periodRow: {
     flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: DARK_THEME.dangerBg,
-    borderWidth: 1,
-    borderColor: DARK_THEME.dangerBorder,
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    marginBottom: 10,
-  },
-  pendingLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    flex: 1,
-  },
-  pendingDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: DARK_THEME.danger,
-  },
-  pendingText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: DARK_THEME.danger,
-  },
-  pendingAction: {
-    fontSize: 12,
-    fontWeight: '800',
-    color: DARK_THEME.textPrimary,
-  },
-  topActionsRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 10,
-    gap: 8,
-  },
-  periodChips: {
-    flexDirection: 'row',
-    gap: 6,
-  },
-  chip: {
+    justifyContent: 'space-around',
+    marginBottom: 14,
     paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 999,
-    backgroundColor: DARK_THEME.surface,
-    borderWidth: 1,
-    borderColor: DARK_THEME.border,
   },
-  chipActive: {
-    backgroundColor: DARK_THEME.accent,
-    borderColor: DARK_THEME.accent,
+  periodTab: {
+    alignItems: 'center',
+    paddingVertical: 4,
+    paddingHorizontal: 10,
   },
-  chipText: {
-    fontSize: 12,
+  periodText: {
+    fontSize: 14,
     fontWeight: '600',
-    color: DARK_THEME.textSecondary,
+    color: PASTEL_THEME.textMuted,
   },
-  chipTextActive: {
-    color: DARK_THEME.bg,
+  periodTextActive: {
+    color: PASTEL_THEME.textPrimary,
     fontWeight: '800',
   },
-  addBtn: {
-    backgroundColor: DARK_THEME.accent,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 999,
+  periodUnderline: {
+    marginTop: 4,
+    height: 2.5,
+    width: '100%',
+    borderRadius: 2,
+    backgroundColor: PASTEL_THEME.ink,
   },
-  addBtnText: {
-    color: DARK_THEME.bg,
-    fontSize: 12,
-    fontWeight: '800',
+  mintHeroCard: {
+    backgroundColor: PASTEL_THEME.mint,
+    borderRadius: 24,
+    padding: 20,
+    marginBottom: 12,
+    overflow: 'hidden',
+    position: 'relative',
   },
-  heroCard: {
-    backgroundColor: DARK_THEME.surface,
-    borderRadius: 18,
-    padding: 18,
-    borderWidth: 1,
-    borderColor: DARK_THEME.border,
-    marginBottom: 10,
+  heroCircleDecor: {
+    position: 'absolute',
+    right: -36,
+    top: -28,
+    width: 140,
+    height: 140,
+    borderRadius: 70,
+    borderWidth: 1.5,
+    borderColor: 'rgba(26, 27, 30, 0.16)',
   },
   heroHeader: {
     flexDirection: 'row',
@@ -541,35 +547,41 @@ const styles = StyleSheet.create({
     marginBottom: 6,
   },
   heroLabel: {
-    fontSize: 11,
+    fontSize: 13,
     fontWeight: '700',
-    letterSpacing: 1.1,
-    color: DARK_THEME.textSecondary,
+    color: PASTEL_THEME.inkSoft,
+  },
+  heroCountPill: {
+    backgroundColor: 'rgba(255, 255, 255, 0.55)',
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+    borderRadius: 999,
   },
   heroCount: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: DARK_THEME.textSecondary,
+    fontSize: 11,
+    fontWeight: '700',
+    color: PASTEL_THEME.ink,
   },
   heroAmount: {
-    fontSize: 32,
+    fontSize: 34,
     fontWeight: '800',
-    color: DARK_THEME.textPrimary,
-    marginBottom: 12,
+    letterSpacing: -1,
+    color: PASTEL_THEME.ink,
+    marginBottom: 14,
   },
   splitBarTrack: {
     height: 8,
     borderRadius: 999,
-    backgroundColor: DARK_THEME.surfaceElevated,
+    backgroundColor: 'rgba(26, 27, 30, 0.12)',
     flexDirection: 'row',
     overflow: 'hidden',
     marginBottom: 10,
   },
   splitBarPersonal: {
-    backgroundColor: '#E2E8F0',
+    backgroundColor: PASTEL_THEME.ink,
   },
   splitBarSplit: {
-    backgroundColor: DARK_THEME.accent,
+    backgroundColor: PASTEL_THEME.butter,
   },
   heroMetaRow: {
     flexDirection: 'row',
@@ -589,54 +601,124 @@ const styles = StyleSheet.create({
   },
   legendText: {
     fontSize: 12,
-    color: DARK_THEME.textSecondary,
-    fontWeight: '600',
+    color: PASTEL_THEME.ink,
+    fontWeight: '700',
   },
   splitFilterRow: {
     flexDirection: 'row',
     gap: 8,
-    marginBottom: 10,
+    marginBottom: 12,
   },
   filterPill: {
     flex: 1,
-    paddingVertical: 7,
-    borderRadius: 10,
-    backgroundColor: DARK_THEME.surface,
+    paddingVertical: 8,
+    borderRadius: 12,
+    backgroundColor: PASTEL_THEME.surface,
     borderWidth: 1,
-    borderColor: DARK_THEME.border,
+    borderColor: PASTEL_THEME.border,
     alignItems: 'center',
   },
   filterPillActive: {
-    backgroundColor: DARK_THEME.surfaceElevated,
-    borderColor: DARK_THEME.accent,
+    backgroundColor: PASTEL_THEME.butter,
+    borderColor: PASTEL_THEME.butter,
   },
   filterPillText: {
     fontSize: 12,
     fontWeight: '600',
-    color: DARK_THEME.textSecondary,
+    color: PASTEL_THEME.textSecondary,
   },
   filterPillTextActive: {
-    color: DARK_THEME.accentBright,
+    color: PASTEL_THEME.butterInk,
+    fontWeight: '800',
   },
   chartCard: {
-    backgroundColor: DARK_THEME.surface,
-    borderRadius: 16,
-    padding: 14,
+    backgroundColor: PASTEL_THEME.surface,
+    borderRadius: 22,
+    padding: 16,
     borderWidth: 1,
-    borderColor: DARK_THEME.border,
-    marginBottom: 10,
+    borderColor: PASTEL_THEME.border,
+    marginBottom: 12,
+  },
+  chartHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 14,
   },
   chartTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+    letterSpacing: -0.3,
+    color: PASTEL_THEME.textPrimary,
+    marginBottom: 10,
+  },
+  mediumHighlightPill: {
+    backgroundColor: PASTEL_THEME.butterSoft,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+    marginBottom: 10,
+  },
+  mediumHighlightText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: PASTEL_THEME.butterInk,
+  },
+  emptyChartText: {
+    fontSize: 13,
+    color: PASTEL_THEME.textMuted,
+    textAlign: 'center',
+    marginTop: 14,
+  },
+  categoryGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+    marginTop: 18,
+  },
+  catTile: {
+    width: '48%',
+    backgroundColor: PASTEL_THEME.bg,
+    borderRadius: 16,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: PASTEL_THEME.border,
+  },
+  catPctBubble: {
+    alignSelf: 'flex-start',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    marginBottom: 10,
+  },
+  catPctText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: PASTEL_THEME.ink,
+  },
+  catTileBottom: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'baseline',
+    gap: 6,
+  },
+  catTileName: {
+    flex: 1,
     fontSize: 13,
     fontWeight: '700',
-    color: DARK_THEME.textPrimary,
-    marginBottom: 12,
+    color: PASTEL_THEME.textPrimary,
+  },
+  catTileAmount: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: PASTEL_THEME.textPrimary,
+    fontVariant: ['tabular-nums'],
   },
   barChartRow: {
     flexDirection: 'row',
     alignItems: 'flex-end',
     justifyContent: 'space-between',
-    height: 112,
+    height: 116,
     gap: 6,
   },
   barCol: {
@@ -646,100 +728,61 @@ const styles = StyleSheet.create({
   },
   barValue: {
     fontSize: 9,
-    color: DARK_THEME.textSecondary,
+    fontWeight: '700',
+    color: PASTEL_THEME.textSecondary,
     marginBottom: 4,
     height: 12,
   },
   barTrack: {
     flex: 1,
-    width: '65%',
+    width: '66%',
     justifyContent: 'flex-end',
-    backgroundColor: DARK_THEME.surfaceAlt,
-    borderRadius: 6,
+    backgroundColor: PASTEL_THEME.bg,
+    borderRadius: 8,
     overflow: 'hidden',
   },
   barFill: {
     width: '100%',
-    borderRadius: 6,
+    borderRadius: 8,
   },
   barDay: {
     fontSize: 11,
-    fontWeight: '600',
-    color: DARK_THEME.textSecondary,
+    fontWeight: '700',
+    color: PASTEL_THEME.textSecondary,
     marginTop: 5,
   },
-  emptyChartText: {
-    fontSize: 13,
-    color: DARK_THEME.textMuted,
-  },
-  catList: {
-    gap: 10,
-  },
-  catRow: {
-    gap: 4,
-  },
-  catLabelRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  catNameWrap: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 7,
-  },
-  catDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-  },
-  catName: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: DARK_THEME.textPrimary,
-  },
-  catAmount: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: DARK_THEME.textSecondary,
-  },
-  catBarBg: {
-    height: 7,
-    backgroundColor: DARK_THEME.surfaceAlt,
-    borderRadius: 999,
-    overflow: 'hidden',
-  },
-  catBarFill: {
-    height: '100%',
-    borderRadius: 999,
-  },
   listHeading: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: DARK_THEME.textSecondary,
+    fontSize: 18,
+    fontWeight: '800',
+    letterSpacing: -0.3,
+    color: PASTEL_THEME.textPrimary,
     marginTop: 4,
-    marginBottom: 8,
+    marginBottom: 10,
   },
   emptyCard: {
-    backgroundColor: DARK_THEME.surface,
-    borderRadius: 16,
-    padding: 18,
+    backgroundColor: PASTEL_THEME.surface,
+    borderRadius: 18,
+    padding: 20,
     borderWidth: 1,
-    borderColor: DARK_THEME.border,
+    borderColor: PASTEL_THEME.border,
   },
   emptyText: {
     fontSize: 13,
     lineHeight: 19,
-    color: DARK_THEME.textSecondary,
+    color: PASTEL_THEME.textSecondary,
     textAlign: 'center',
   },
   expenseCard: {
-    backgroundColor: DARK_THEME.surface,
-    borderRadius: 14,
-    padding: 13,
+    backgroundColor: PASTEL_THEME.surface,
+    borderRadius: 18,
+    padding: 14,
     borderWidth: 1,
-    borderColor: DARK_THEME.border,
-    marginBottom: 8,
+    borderColor: PASTEL_THEME.border,
+    marginBottom: 9,
+  },
+  cardPressed: {
+    transform: [{ scale: 0.98 }],
+    opacity: 0.9,
   },
   expenseTopRow: {
     flexDirection: 'row',
@@ -756,41 +799,41 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   catBadge: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
     borderRadius: 999,
   },
   catBadgeText: {
-    color: '#FFFFFF',
     fontSize: 11,
-    fontWeight: '700',
+    fontWeight: '800',
   },
   subBadge: {
-    backgroundColor: DARK_THEME.surfaceElevated,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
+    backgroundColor: PASTEL_THEME.surfaceAlt,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
     borderRadius: 999,
   },
   subBadgeText: {
     fontSize: 11,
     fontWeight: '600',
-    color: DARK_THEME.textSecondary,
+    color: PASTEL_THEME.textSecondary,
   },
   splitBadge: {
-    backgroundColor: DARK_THEME.accentSoft,
-    paddingHorizontal: 7,
-    paddingVertical: 3,
+    backgroundColor: PASTEL_THEME.butterSoft,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
     borderRadius: 999,
   },
   splitBadgeText: {
     fontSize: 10,
     fontWeight: '800',
-    color: DARK_THEME.accentSoftText,
+    color: PASTEL_THEME.butterInk,
   },
   expenseAmount: {
     fontSize: 16,
     fontWeight: '800',
-    color: DARK_THEME.textPrimary,
+    color: PASTEL_THEME.textPrimary,
+    fontVariant: ['tabular-nums'],
   },
   expenseBottomRow: {
     flexDirection: 'row',
@@ -801,24 +844,19 @@ const styles = StyleSheet.create({
   expenseSubline: {
     flex: 1,
     fontSize: 12,
-    color: DARK_THEME.textSecondary,
+    color: PASTEL_THEME.textSecondary,
   },
   expenseTime: {
     fontSize: 11,
-    color: DARK_THEME.textMuted,
+    color: PASTEL_THEME.textMuted,
     fontVariant: ['tabular-nums'],
   },
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: DARK_THEME.overlay,
-    justifyContent: 'flex-end',
-  },
   modalCard: {
-    backgroundColor: DARK_THEME.surface,
-    borderTopLeftRadius: 22,
-    borderTopRightRadius: 22,
+    backgroundColor: PASTEL_THEME.bg,
+    borderTopLeftRadius: 26,
+    borderTopRightRadius: 26,
     borderTopWidth: 1,
-    borderColor: DARK_THEME.border,
+    borderColor: PASTEL_THEME.border,
     padding: 20,
     maxHeight: '85%',
   },
@@ -829,71 +867,40 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   modalTitle: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: DARK_THEME.textPrimary,
+    fontSize: 17,
+    fontWeight: '800',
+    color: PASTEL_THEME.textPrimary,
     flex: 1,
   },
-  modalCloseBtn: {
-    backgroundColor: DARK_THEME.surfaceElevated,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 999,
-  },
-  modalCloseText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: DARK_THEME.textSecondary,
-  },
   modalAmount: {
-    fontSize: 28,
+    fontSize: 30,
     fontWeight: '800',
-    color: DARK_THEME.textPrimary,
+    letterSpacing: -0.7,
+    color: PASTEL_THEME.textPrimary,
     marginBottom: 4,
   },
   modalMeta: {
     fontSize: 12,
-    color: DARK_THEME.textSecondary,
-    marginBottom: 12,
+    color: PASTEL_THEME.textSecondary,
+    marginBottom: 14,
   },
   modalDetail: {
     fontSize: 14,
-    color: DARK_THEME.textPrimary,
-    marginBottom: 6,
-  },
-  cryptoBox: {
-    backgroundColor: DARK_THEME.bg,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: DARK_THEME.border,
-    padding: 14,
-    marginTop: 10,
-    marginBottom: 14,
-  },
-  cryptoBoxHeading: {
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 1,
-    color: DARK_THEME.accentBright,
+    color: PASTEL_THEME.textPrimary,
     marginBottom: 8,
   },
-  cryptoLine: {
-    fontSize: 11,
-    lineHeight: 17,
-    color: DARK_THEME.textSecondary,
-    fontFamily: 'monospace',
-  },
   deleteBtn: {
-    backgroundColor: DARK_THEME.dangerBg,
+    backgroundColor: PASTEL_THEME.dangerBg,
     borderWidth: 1,
-    borderColor: DARK_THEME.dangerBorder,
-    borderRadius: 12,
-    paddingVertical: 12,
+    borderColor: PASTEL_THEME.dangerBorder,
+    borderRadius: 14,
+    paddingVertical: 13,
     alignItems: 'center',
+    marginTop: 12,
   },
   deleteBtnText: {
-    color: DARK_THEME.danger,
+    color: PASTEL_THEME.danger,
     fontSize: 14,
-    fontWeight: '700',
+    fontWeight: '800',
   },
 });

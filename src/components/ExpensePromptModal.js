@@ -1,6 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -10,7 +9,10 @@ import {
   View,
 } from 'react-native';
 import { EXPENSE_CATEGORIES, formatINR } from '../constants/categories';
-import { DARK_THEME } from '../constants/theme';
+import { PASTEL_THEME } from '../constants/theme';
+import { scrollInputIntoView, useKeyboardHeight } from '../utils/keyboard';
+import { CloseButton } from './CloseButton';
+import { SmoothBottomSheetModal } from './SmoothBottomSheetModal';
 
 function ExpensePromptForm({
   draft,
@@ -40,6 +42,9 @@ function ExpensePromptForm({
   const [participantsText, setParticipantsText] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+
+  const scrollRef = useRef(null);
+  const keyboardHeight = useKeyboardHeight();
 
   const activeCategoryObj = useMemo(
     () =>
@@ -100,29 +105,32 @@ function ExpensePromptForm({
         splitConfig,
       });
     } catch (e) {
-      setError(e?.message || 'Failed to save encrypted expense.');
+      setError(e?.message || 'Failed to save expense.');
     } finally {
       setSaving(false);
     }
   };
 
   return (
-    <ScrollView showsVerticalScrollIndicator={false}>
+    <ScrollView
+      ref={scrollRef}
+      showsVerticalScrollIndicator={false}
+      keyboardShouldPersistTaps="handled"
+      contentContainerStyle={{ paddingBottom: keyboardHeight + 16 }}
+    >
       <View style={styles.headerRow}>
         <View style={styles.headerTitleWrap}>
-          <View style={styles.dotRow}>
-            <View style={styles.redDot} />
+          <View style={styles.eyebrowPill}>
+            <View style={styles.eyebrowDot} />
             <Text style={styles.eyebrow}>
               {draft.sourceNotificationId
                 ? 'DETECTED FROM NOTIFICATION'
-                : 'TRACK NEW EXPENSE'}
+                : 'NEW EXPENSE'}
             </Text>
           </View>
-          <Text style={styles.heading}>Save Encrypted Expense</Text>
+          <Text style={styles.heading}>Save Expense</Text>
         </View>
-        <Pressable onPress={onClose} style={styles.closePill}>
-          <Text style={styles.closeText}>Later</Text>
-        </Pressable>
+        <CloseButton onPress={onClose} />
       </View>
 
       {draft.notificationSnippet ? (
@@ -149,8 +157,9 @@ function ExpensePromptForm({
           setAmountText(val);
           if (error) setError('');
         }}
+        onFocus={(e) => scrollInputIntoView(scrollRef, e)}
         placeholder="0.00"
-        placeholderTextColor={DARK_THEME.textMuted}
+        placeholderTextColor={PASTEL_THEME.textMuted}
         keyboardType="decimal-pad"
         style={styles.amountInput}
       />
@@ -168,7 +177,12 @@ function ExpensePromptForm({
                 active && { backgroundColor: cat.color, borderColor: cat.color },
               ]}
             >
-              <Text style={[styles.chipText, active && styles.chipTextActive]}>
+              <Text
+                style={[
+                  styles.chipText,
+                  active && { color: cat.inkColor, fontWeight: '800' },
+                ]}
+              >
                 {cat.name}
               </Text>
             </Pressable>
@@ -198,8 +212,9 @@ function ExpensePromptForm({
       <TextInput
         value={merchant}
         onChangeText={setMerchant}
+        onFocus={(e) => scrollInputIntoView(scrollRef, e)}
         placeholder="e.g. HDFC UPI, Swiggy, Local Store"
-        placeholderTextColor={DARK_THEME.textMuted}
+        placeholderTextColor={PASTEL_THEME.textMuted}
         style={styles.input}
       />
 
@@ -207,8 +222,9 @@ function ExpensePromptForm({
       <TextInput
         value={note}
         onChangeText={setNote}
+        onFocus={(e) => scrollInputIntoView(scrollRef, e)}
         placeholder="e.g. Morning coffee & veggies"
-        placeholderTextColor={DARK_THEME.textMuted}
+        placeholderTextColor={PASTEL_THEME.textMuted}
         style={styles.input}
       />
 
@@ -222,7 +238,7 @@ function ExpensePromptForm({
         <Switch
           value={includeInSplit}
           onValueChange={setIncludeInSplit}
-          trackColor={{ false: DARK_THEME.border, true: DARK_THEME.accent }}
+          trackColor={{ false: PASTEL_THEME.borderStrong, true: PASTEL_THEME.mintDeep }}
           thumbColor="#FFFFFF"
         />
       </View>
@@ -295,8 +311,9 @@ function ExpensePromptForm({
               <TextInput
                 value={participantsText}
                 onChangeText={setParticipantsText}
+                onFocus={(e) => scrollInputIntoView(scrollRef, e)}
                 placeholder="e.g. Arun, Priya"
-                placeholderTextColor={DARK_THEME.textMuted}
+                placeholderTextColor={PASTEL_THEME.textMuted}
                 style={styles.input}
               />
             </View>
@@ -322,7 +339,7 @@ function ExpensePromptForm({
           style={[styles.saveBtn, saving && styles.btnDisabled]}
         >
           <Text style={styles.saveBtnText}>
-            {saving ? 'Encrypting...' : 'Encrypt & Save Expense'}
+            {saving ? 'Saving...' : 'Save Expense'}
           </Text>
         </Pressable>
       </View>
@@ -338,47 +355,46 @@ export function ExpensePromptModal({
   onIgnoreNotification,
   onSaveExpense,
 }) {
-  if (!visible || !draft) {
+  const [cachedDraft, setCachedDraft] = useState(draft);
+  if (draft && draft !== cachedDraft) {
+    setCachedDraft(draft);
+  }
+
+  const displayDraft = draft || cachedDraft;
+  if (!displayDraft) {
     return null;
   }
 
-  const formKey = draft.sourceNotificationId || String(draft.spentAt || 'new');
+  const isOpen = Boolean(visible && draft);
+  const formKey =
+    displayDraft.sourceNotificationId ||
+    String(displayDraft.spentAt || 'new');
 
   return (
-    <Modal
-      visible={visible}
-      transparent
-      animationType="slide"
-      onRequestClose={onClose}
+    <SmoothBottomSheetModal
+      visible={isOpen}
+      onClose={onClose}
+      sheetStyle={styles.sheet}
     >
-      <View style={styles.overlay}>
-        <View style={styles.sheet}>
-          <ExpensePromptForm
-            key={formKey}
-            draft={draft}
-            existingSplits={existingSplits}
-            onClose={onClose}
-            onIgnoreNotification={onIgnoreNotification}
-            onSaveExpense={onSaveExpense}
-          />
-        </View>
-      </View>
-    </Modal>
+      <ExpensePromptForm
+        key={formKey}
+        draft={displayDraft}
+        existingSplits={existingSplits}
+        onClose={onClose}
+        onIgnoreNotification={onIgnoreNotification}
+        onSaveExpense={onSaveExpense}
+      />
+    </SmoothBottomSheetModal>
   );
 }
 
 const styles = StyleSheet.create({
-  overlay: {
-    flex: 1,
-    backgroundColor: DARK_THEME.overlay,
-    justifyContent: 'flex-end',
-  },
   sheet: {
-    backgroundColor: DARK_THEME.surface,
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
+    backgroundColor: PASTEL_THEME.bg,
+    borderTopLeftRadius: 26,
+    borderTopRightRadius: 26,
     borderTopWidth: 1,
-    borderColor: DARK_THEME.border,
+    borderColor: PASTEL_THEME.border,
     padding: 20,
     maxHeight: '90%',
   },
@@ -392,46 +408,41 @@ const styles = StyleSheet.create({
     flex: 1,
     paddingRight: 10,
   },
-  dotRow: {
+  eyebrowPill: {
+    alignSelf: 'flex-start',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    marginBottom: 4,
+    backgroundColor: PASTEL_THEME.butterSoft,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 999,
+    marginBottom: 6,
   },
-  redDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 4,
-    backgroundColor: DARK_THEME.accent,
+  eyebrowDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: PASTEL_THEME.butterInk,
   },
   eyebrow: {
     fontSize: 10,
-    fontWeight: '700',
-    letterSpacing: 1,
-    color: DARK_THEME.accentBright,
+    fontWeight: '800',
+    letterSpacing: 0.9,
+    color: PASTEL_THEME.butterInk,
   },
   heading: {
-    fontSize: 20,
+    fontSize: 22,
     fontWeight: '800',
-    color: DARK_THEME.textPrimary,
-  },
-  closePill: {
-    backgroundColor: DARK_THEME.surfaceElevated,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 999,
-  },
-  closeText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: DARK_THEME.textSecondary,
+    letterSpacing: -0.5,
+    color: PASTEL_THEME.textPrimary,
   },
   notifPreviewBox: {
-    backgroundColor: DARK_THEME.surfaceAlt,
-    borderRadius: 12,
+    backgroundColor: PASTEL_THEME.surface,
+    borderRadius: 14,
     padding: 12,
     borderWidth: 1,
-    borderColor: DARK_THEME.border,
+    borderColor: PASTEL_THEME.border,
     marginBottom: 14,
   },
   notifPreviewHeader: {
@@ -443,44 +454,45 @@ const styles = StyleSheet.create({
   notifAppLabel: {
     fontSize: 12,
     fontWeight: '700',
-    color: DARK_THEME.infoSoftText,
+    color: PASTEL_THEME.skyInk,
   },
   ruleBadge: {
     fontSize: 10,
     fontWeight: '700',
-    color: DARK_THEME.accentSoftText,
-    backgroundColor: DARK_THEME.accentSoft,
-    paddingHorizontal: 7,
+    color: PASTEL_THEME.mintDeep,
+    backgroundColor: PASTEL_THEME.mintSoft,
+    paddingHorizontal: 8,
     paddingVertical: 2,
     borderRadius: 999,
   },
   notifTitle: {
     fontSize: 13,
-    fontWeight: '600',
-    color: DARK_THEME.textPrimary,
+    fontWeight: '700',
+    color: PASTEL_THEME.textPrimary,
     marginBottom: 2,
   },
   notifBody: {
     fontSize: 12,
     lineHeight: 17,
-    color: DARK_THEME.textSecondary,
+    color: PASTEL_THEME.textSecondary,
   },
   label: {
     fontSize: 12,
     fontWeight: '700',
-    color: DARK_THEME.textSecondary,
+    color: PASTEL_THEME.textSecondary,
     marginBottom: 6,
   },
   amountInput: {
-    backgroundColor: DARK_THEME.surfaceAlt,
+    backgroundColor: PASTEL_THEME.surface,
     borderWidth: 1,
-    borderColor: DARK_THEME.border,
-    borderRadius: 12,
+    borderColor: PASTEL_THEME.borderStrong,
+    borderRadius: 14,
     paddingHorizontal: 14,
     paddingVertical: 12,
-    fontSize: 22,
+    fontSize: 24,
     fontWeight: '800',
-    color: DARK_THEME.textPrimary,
+    letterSpacing: -0.5,
+    color: PASTEL_THEME.textPrimary,
     marginBottom: 14,
   },
   chipsWrap: {
@@ -490,59 +502,56 @@ const styles = StyleSheet.create({
     marginBottom: 14,
   },
   chip: {
-    paddingHorizontal: 12,
+    paddingHorizontal: 13,
     paddingVertical: 7,
     borderRadius: 999,
     borderWidth: 1,
-    borderColor: DARK_THEME.border,
-    backgroundColor: DARK_THEME.surfaceAlt,
+    borderColor: PASTEL_THEME.borderStrong,
+    backgroundColor: PASTEL_THEME.surface,
   },
   chipText: {
     fontSize: 12,
     fontWeight: '600',
-    color: DARK_THEME.textSecondary,
-  },
-  chipTextActive: {
-    color: '#FFFFFF',
+    color: PASTEL_THEME.textSecondary,
   },
   subChip: {
-    paddingHorizontal: 11,
+    paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 10,
-    backgroundColor: DARK_THEME.surfaceAlt,
+    backgroundColor: PASTEL_THEME.surfaceAlt,
   },
   subChipActive: {
-    backgroundColor: DARK_THEME.accent,
+    backgroundColor: PASTEL_THEME.butter,
   },
   subChipText: {
     fontSize: 12,
     fontWeight: '600',
-    color: DARK_THEME.textSecondary,
+    color: PASTEL_THEME.textSecondary,
   },
   subChipTextActive: {
-    color: DARK_THEME.bg,
-    fontWeight: '700',
+    color: PASTEL_THEME.butterInk,
+    fontWeight: '800',
   },
   input: {
-    backgroundColor: DARK_THEME.surfaceAlt,
+    backgroundColor: PASTEL_THEME.surface,
     borderWidth: 1,
-    borderColor: DARK_THEME.border,
-    borderRadius: 10,
+    borderColor: PASTEL_THEME.borderStrong,
+    borderRadius: 12,
     paddingHorizontal: 12,
     paddingVertical: 10,
     fontSize: 14,
-    color: DARK_THEME.textPrimary,
+    color: PASTEL_THEME.textPrimary,
     marginBottom: 12,
   },
   splitToggleRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    backgroundColor: DARK_THEME.surfaceAlt,
-    borderRadius: 12,
+    backgroundColor: PASTEL_THEME.surface,
+    borderRadius: 14,
     padding: 12,
     borderWidth: 1,
-    borderColor: DARK_THEME.border,
+    borderColor: PASTEL_THEME.border,
     marginBottom: 12,
   },
   splitToggleText: {
@@ -552,19 +561,19 @@ const styles = StyleSheet.create({
   splitToggleTitle: {
     fontSize: 14,
     fontWeight: '700',
-    color: DARK_THEME.textPrimary,
+    color: PASTEL_THEME.textPrimary,
   },
   splitToggleSub: {
     fontSize: 12,
-    color: DARK_THEME.textSecondary,
+    color: PASTEL_THEME.textSecondary,
     marginTop: 2,
   },
   splitBox: {
-    backgroundColor: DARK_THEME.surfaceAlt,
-    borderRadius: 12,
+    backgroundColor: PASTEL_THEME.surface,
+    borderRadius: 14,
     padding: 12,
     borderWidth: 1,
-    borderColor: DARK_THEME.border,
+    borderColor: PASTEL_THEME.border,
     marginBottom: 12,
   },
   splitModeRow: {
@@ -575,53 +584,53 @@ const styles = StyleSheet.create({
   modeBtn: {
     flex: 1,
     paddingVertical: 8,
-    borderRadius: 8,
-    backgroundColor: DARK_THEME.surfaceElevated,
+    borderRadius: 9,
+    backgroundColor: PASTEL_THEME.surfaceAlt,
     alignItems: 'center',
   },
   modeBtnActive: {
-    backgroundColor: DARK_THEME.accent,
+    backgroundColor: PASTEL_THEME.ink,
   },
   modeBtnText: {
     fontSize: 12,
     fontWeight: '600',
-    color: DARK_THEME.textSecondary,
+    color: PASTEL_THEME.textSecondary,
   },
   modeBtnTextActive: {
-    color: DARK_THEME.bg,
+    color: PASTEL_THEME.surface,
     fontWeight: '700',
   },
   existingSplitList: {
     gap: 6,
   },
   existingSplitItem: {
-    backgroundColor: DARK_THEME.surface,
+    backgroundColor: PASTEL_THEME.bg,
     borderRadius: 10,
     padding: 10,
     borderWidth: 1,
-    borderColor: DARK_THEME.border,
+    borderColor: PASTEL_THEME.border,
   },
   existingSplitItemActive: {
-    borderColor: DARK_THEME.accent,
-    backgroundColor: DARK_THEME.surfaceElevated,
+    borderColor: PASTEL_THEME.mintDeep,
+    backgroundColor: PASTEL_THEME.mintSoft,
   },
   existingSplitTitle: {
     fontSize: 13,
     fontWeight: '700',
-    color: DARK_THEME.textPrimary,
+    color: PASTEL_THEME.textPrimary,
   },
   existingSplitMeta: {
     fontSize: 11,
-    color: DARK_THEME.textSecondary,
+    color: PASTEL_THEME.textSecondary,
     marginTop: 2,
   },
   splitHint: {
     fontSize: 12,
-    color: DARK_THEME.textSecondary,
+    color: PASTEL_THEME.textSecondary,
     marginBottom: 8,
   },
   errorText: {
-    color: DARK_THEME.danger,
+    color: PASTEL_THEME.danger,
     fontSize: 13,
     fontWeight: '600',
     marginBottom: 10,
@@ -633,8 +642,8 @@ const styles = StyleSheet.create({
     marginBottom: 10,
   },
   ignoreBtn: {
-    backgroundColor: DARK_THEME.surfaceElevated,
-    borderRadius: 12,
+    backgroundColor: PASTEL_THEME.surfaceAlt,
+    borderRadius: 14,
     paddingVertical: 13,
     paddingHorizontal: 18,
     alignItems: 'center',
@@ -642,13 +651,13 @@ const styles = StyleSheet.create({
   },
   ignoreBtnText: {
     fontSize: 14,
-    fontWeight: '600',
-    color: DARK_THEME.textSecondary,
+    fontWeight: '700',
+    color: PASTEL_THEME.textSecondary,
   },
   saveBtn: {
     flex: 1,
-    backgroundColor: DARK_THEME.accent,
-    borderRadius: 12,
+    backgroundColor: PASTEL_THEME.ink,
+    borderRadius: 14,
     paddingVertical: 13,
     alignItems: 'center',
     justifyContent: 'center',
@@ -656,7 +665,7 @@ const styles = StyleSheet.create({
   saveBtnText: {
     fontSize: 14,
     fontWeight: '800',
-    color: DARK_THEME.bg,
+    color: PASTEL_THEME.surface,
   },
   btnDisabled: {
     opacity: 0.6,
