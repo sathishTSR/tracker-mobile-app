@@ -1,0 +1,107 @@
+export function formatTime(postTime) {
+  if (!postTime) {
+    return '';
+  }
+  return new Date(postTime).toLocaleTimeString([], {
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+export function formatFullTimestamp(postTime) {
+  if (!postTime) {
+    return '';
+  }
+  return new Date(postTime).toLocaleString([], {
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  });
+}
+
+export function formatDayLabel(postTime) {
+  if (!postTime) {
+    return 'Unknown Date';
+  }
+  const date = new Date(postTime);
+  const now = new Date();
+
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const startOfItemDay = new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+  const diffDays = Math.round((startOfToday - startOfItemDay) / (1000 * 60 * 60 * 24));
+
+  if (diffDays === 0) {
+    return 'Today';
+  }
+  if (diffDays === 1) {
+    return 'Yesterday';
+  }
+  return date.toLocaleDateString([], {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+  });
+}
+
+export function groupNotificationsByDay(items) {
+  const groups = new Map();
+
+  for (const item of items) {
+    const label = formatDayLabel(item.postTime);
+    if (!groups.has(label)) {
+      groups.set(label, []);
+    }
+    groups.get(label).push(item);
+  }
+
+  return Array.from(groups.entries()).map(([title, data]) => ({
+    title,
+    data,
+  }));
+}
+
+export function mergeNotifications(existing, incomingList) {
+  const seen = new Set();
+  const merged = [];
+
+  for (const item of [...incomingList, ...existing]) {
+    if (!item || !item.id || seen.has(item.id)) {
+      continue;
+    }
+    seen.add(item.id);
+    merged.push(item);
+  }
+
+  return merged.sort((a, b) => (b.postTime || 0) - (a.postTime || 0));
+}
+
+export function getAppInitials(appName) {
+  const clean = (appName || '?').trim();
+  const parts = clean.split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) {
+    return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+  }
+  return clean.slice(0, 2).toUpperCase();
+}
+
+const BADGE_PALETTE = [
+  '#1F2937',
+  '#B91C1C',
+  '#1D4ED8',
+  '#0F766E',
+  '#7C2D12',
+  '#4338CA',
+  '#0369A1',
+  '#4D7C0F',
+];
+
+export function getAppBadgeColor(packageName) {
+  const str = packageName || 'default';
+  let hash = 0;
+  for (let i = 0; i < str.length; i += 1) {
+    hash = (hash * 31 + str.charCodeAt(i)) | 0;
+  }
+  return BADGE_PALETTE[Math.abs(hash) % BADGE_PALETTE.length];
+}
