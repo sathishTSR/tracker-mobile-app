@@ -14,6 +14,7 @@ import {
   PAYMENT_APPS,
   formatINR,
 } from '../constants/categories';
+import { DARK_THEME } from '../constants/theme';
 import { formatTime } from '../utils/formatters';
 
 export function SplitsTab({
@@ -140,14 +141,14 @@ export function SplitsTab({
         <View style={styles.summaryDivider} />
         <View style={styles.summaryCol}>
           <Text style={styles.summaryLabel}>PENDING</Text>
-          <Text style={[styles.summaryValue, { color: '#D97706' }]}>
+          <Text style={[styles.summaryValue, { color: DARK_THEME.warning }]}>
             {formatINR(summary.pendingOwed)}
           </Text>
         </View>
         <View style={styles.summaryDivider} />
         <View style={styles.summaryCol}>
           <Text style={styles.summaryLabel}>SETTLED</Text>
-          <Text style={[styles.summaryValue, { color: '#059669' }]}>
+          <Text style={[styles.summaryValue, { color: DARK_THEME.accentBright }]}>
             {summary.settledCount}/{splits.length}
           </Text>
         </View>
@@ -295,7 +296,7 @@ export function SplitsTab({
                 value={title}
                 onChangeText={setTitle}
                 placeholder="e.g. Friday Dinner, Room Groceries"
-                placeholderTextColor="#9CA3AF"
+                placeholderTextColor={DARK_THEME.textMuted}
                 style={styles.input}
               />
 
@@ -304,7 +305,7 @@ export function SplitsTab({
                 value={totalAmountText}
                 onChangeText={setTotalAmountText}
                 placeholder="0.00"
-                placeholderTextColor="#9CA3AF"
+                placeholderTextColor={DARK_THEME.textMuted}
                 keyboardType="decimal-pad"
                 style={styles.input}
               />
@@ -314,7 +315,7 @@ export function SplitsTab({
                 value={paidBy}
                 onChangeText={setPaidBy}
                 placeholder="You"
-                placeholderTextColor="#9CA3AF"
+                placeholderTextColor={DARK_THEME.textMuted}
                 style={styles.input}
               />
 
@@ -325,7 +326,7 @@ export function SplitsTab({
                 value={participantsText}
                 onChangeText={setParticipantsText}
                 placeholder="e.g. Arun, Priya, Karthik"
-                placeholderTextColor="#9CA3AF"
+                placeholderTextColor={DARK_THEME.textMuted}
                 style={styles.input}
               />
 
@@ -386,11 +387,11 @@ const styles = StyleSheet.create({
   },
   summaryCard: {
     flexDirection: 'row',
-    backgroundColor: '#FFFFFF',
+    backgroundColor: DARK_THEME.surface,
     borderRadius: 16,
     padding: 14,
     borderWidth: 1,
-    borderColor: '#E5E7EB',
+    borderColor: DARK_THEME.border,
     marginBottom: 10,
     alignItems: 'center',
   },
@@ -401,33 +402,33 @@ const styles = StyleSheet.create({
   summaryDivider: {
     width: 1,
     height: 28,
-    backgroundColor: '#E5E7EB',
+    backgroundColor: DARK_THEME.border,
   },
   summaryLabel: {
     fontSize: 10,
     fontWeight: '700',
     letterSpacing: 0.7,
-    color: '#6B7280',
+    color: DARK_THEME.textSecondary,
     marginBottom: 4,
   },
   summaryValue: {
     fontSize: 16,
     fontWeight: '800',
-    color: '#111827',
+    color: DARK_THEME.textPrimary,
   },
   actionsRow: {
     marginBottom: 10,
   },
   createBtn: {
-    backgroundColor: '#111827',
+    backgroundColor: DARK_THEME.accent,
     borderRadius: 12,
     paddingVertical: 13,
     alignItems: 'center',
   },
   createBtnText: {
-    color: '#FFFFFF',
+    color: DARK_THEME.bg,
     fontSize: 14,
-    fontWeight: '700',
+    fontWeight: '800',
   },
   quickAppsRow: {
     flexDirection: 'row',
@@ -439,12 +440,12 @@ const styles = StyleSheet.create({
   quickAppsLabel: {
     fontSize: 12,
     fontWeight: '700',
-    color: '#4B5563',
+    color: DARK_THEME.textSecondary,
   },
   appShortcutPill: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: DARK_THEME.surface,
     borderWidth: 1,
-    borderColor: '#D1D5DB',
+    borderColor: DARK_THEME.border,
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderRadius: 999,
@@ -452,34 +453,34 @@ const styles = StyleSheet.create({
   appShortcutText: {
     fontSize: 12,
     fontWeight: '600',
-    color: '#111827',
+    color: DARK_THEME.textPrimary,
   },
   emptyCard: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: DARK_THEME.surface,
     borderRadius: 16,
     padding: 20,
     borderWidth: 1,
-    borderColor: '#E5E7EB',
+    borderColor: DARK_THEME.border,
     alignItems: 'center',
   },
   emptyHeading: {
     fontSize: 16,
     fontWeight: '700',
-    color: '#111827',
+    color: DARK_THEME.textPrimary,
     marginBottom: 6,
   },
   emptyBody: {
     fontSize: 13,
     lineHeight: 19,
-    color: '#6B7280',
+    color: DARK_THEME.textSecondary,
     textAlign: 'center',
   },
   splitCard: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: DARK_THEME.surface,
     borderRadius: 16,
     padding: 14,
     borderWidth: 1,
-    borderColor: '#E5E7EB',
+    borderColor: DARK_THEME.border,
     marginBottom: 10,
   },
   splitHeader: {
@@ -495,11 +496,11 @@ const styles = StyleSheet.create({
   splitTitle: {
     fontSize: 16,
     fontWeight: '700',
-    color: '#111827',
+    color: DARK_THEME.textPrimary,
   },
   splitMeta: {
     fontSize: 12,
-    color: '#6B7280',
+    color: DARK_THEME.textSecondary,
     marginTop: 2,
   },
   splitHeaderRight: {
@@ -508,7 +509,7 @@ const styles = StyleSheet.create({
   splitTotal: {
     fontSize: 17,
     fontWeight: '800',
-    color: '#111827',
+    color: DARK_THEME.textPrimary,
   },
   statusBadge: {
     paddingHorizontal: 8,
@@ -517,24 +518,24 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   statusSettled: {
-    backgroundColor: '#D1FAE5',
+    backgroundColor: DARK_THEME.accentSoft,
   },
   statusPending: {
-    backgroundColor: '#FEF3C7',
+    backgroundColor: DARK_THEME.warningBg,
   },
   statusBadgeText: {
     fontSize: 10,
     fontWeight: '800',
   },
   statusSettledText: {
-    color: '#065F46',
+    color: DARK_THEME.accentSoftText,
   },
   statusPendingText: {
-    color: '#92400E',
+    color: DARK_THEME.warning,
   },
   participantsList: {
     borderTopWidth: 1,
-    borderTopColor: '#F3F4F6',
+    borderTopColor: DARK_THEME.border,
     paddingTop: 8,
     gap: 8,
   },
@@ -554,23 +555,23 @@ const styles = StyleSheet.create({
     height: 22,
     borderRadius: 11,
     borderWidth: 1.5,
-    borderColor: '#D1D5DB',
+    borderColor: DARK_THEME.border,
     alignItems: 'center',
     justifyContent: 'center',
   },
   checkCirclePaid: {
-    backgroundColor: '#059669',
-    borderColor: '#059669',
+    backgroundColor: DARK_THEME.accent,
+    borderColor: DARK_THEME.accent,
   },
   checkText: {
-    color: '#FFFFFF',
+    color: DARK_THEME.bg,
     fontSize: 12,
     fontWeight: '800',
   },
   participantName: {
     fontSize: 14,
     fontWeight: '600',
-    color: '#111827',
+    color: DARK_THEME.textPrimary,
   },
   participantRight: {
     alignItems: 'flex-end',
@@ -578,17 +579,17 @@ const styles = StyleSheet.create({
   participantShare: {
     fontSize: 14,
     fontWeight: '700',
-    color: '#111827',
+    color: DARK_THEME.textPrimary,
   },
   paidState: {
     fontSize: 10,
     fontWeight: '600',
   },
   paidDone: {
-    color: '#059669',
+    color: DARK_THEME.accentBright,
   },
   paidPending: {
-    color: '#6B7280',
+    color: DARK_THEME.textMuted,
   },
   splitFooter: {
     flexDirection: 'row',
@@ -597,27 +598,29 @@ const styles = StyleSheet.create({
     marginTop: 10,
     paddingTop: 8,
     borderTopWidth: 1,
-    borderTopColor: '#F3F4F6',
+    borderTopColor: DARK_THEME.border,
   },
   encryptedFooter: {
     fontSize: 10,
     fontWeight: '700',
-    color: '#059669',
+    color: DARK_THEME.accentBright,
   },
   deleteLink: {
     fontSize: 12,
     fontWeight: '600',
-    color: '#DC2626',
+    color: DARK_THEME.danger,
   },
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.45)',
+    backgroundColor: DARK_THEME.overlay,
     justifyContent: 'flex-end',
   },
   modalSheet: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: DARK_THEME.surface,
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
+    borderTopWidth: 1,
+    borderColor: DARK_THEME.border,
     padding: 20,
     maxHeight: '88%',
   },
@@ -630,10 +633,10 @@ const styles = StyleSheet.create({
   modalTitle: {
     fontSize: 18,
     fontWeight: '800',
-    color: '#111827',
+    color: DARK_THEME.textPrimary,
   },
   modalCloseBtn: {
-    backgroundColor: '#F3F4F6',
+    backgroundColor: DARK_THEME.surfaceElevated,
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 999,
@@ -641,23 +644,23 @@ const styles = StyleSheet.create({
   modalCloseText: {
     fontSize: 12,
     fontWeight: '600',
-    color: '#374151',
+    color: DARK_THEME.textSecondary,
   },
   label: {
     fontSize: 12,
     fontWeight: '700',
-    color: '#374151',
+    color: DARK_THEME.textSecondary,
     marginBottom: 6,
   },
   input: {
-    backgroundColor: '#F9FAFB',
+    backgroundColor: DARK_THEME.surfaceAlt,
     borderWidth: 1,
-    borderColor: '#D1D5DB',
+    borderColor: DARK_THEME.border,
     borderRadius: 10,
     paddingHorizontal: 12,
     paddingVertical: 10,
     fontSize: 14,
-    color: '#111827',
+    color: DARK_THEME.textPrimary,
     marginBottom: 12,
   },
   catChipsWrap: {
@@ -671,32 +674,33 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     borderRadius: 999,
     borderWidth: 1,
-    borderColor: '#D1D5DB',
+    borderColor: DARK_THEME.border,
+    backgroundColor: DARK_THEME.surfaceAlt,
   },
   catChipText: {
     fontSize: 12,
     fontWeight: '600',
-    color: '#374151',
+    color: DARK_THEME.textSecondary,
   },
   catChipTextActive: {
     color: '#FFFFFF',
   },
   errorText: {
-    color: '#DC2626',
+    color: DARK_THEME.danger,
     fontSize: 13,
     fontWeight: '600',
     marginBottom: 10,
   },
   submitBtn: {
-    backgroundColor: '#111827',
+    backgroundColor: DARK_THEME.accent,
     borderRadius: 12,
     paddingVertical: 13,
     alignItems: 'center',
     marginBottom: 10,
   },
   submitBtnText: {
-    color: '#FFFFFF',
+    color: DARK_THEME.bg,
     fontSize: 14,
-    fontWeight: '700',
+    fontWeight: '800',
   },
 });

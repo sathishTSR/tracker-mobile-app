@@ -10,6 +10,7 @@ import {
   View,
 } from 'react-native';
 import { formatINR } from '../constants/categories';
+import { DARK_THEME } from '../constants/theme';
 import {
   formatFullTimestamp,
   formatTime,
@@ -102,6 +103,9 @@ export function HistoryTab({
                 ) : (
                   <Text style={styles.cryptoTag}>AES-GCM DECRYPTED</Text>
                 )}
+                {item.isSilent ? (
+                  <Text style={styles.silentTag}>SILENT</Text>
+                ) : null}
                 {item.expenseStatus === 'tracked' ? (
                   <Text style={styles.trackedTag}>TRACKED</Text>
                 ) : item.expenseStatus === 'pending' ? (
@@ -192,7 +196,7 @@ export function HistoryTab({
           value={searchQuery}
           onChangeText={setSearchQuery}
           placeholder="Search notifications, rules, or senders..."
-          placeholderTextColor="#9CA3AF"
+          placeholderTextColor={DARK_THEME.textMuted}
           autoCapitalize="none"
           autoCorrect={false}
           style={styles.searchInput}
@@ -353,10 +357,10 @@ const styles = StyleSheet.create({
   searchRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#FFFFFF',
+    backgroundColor: DARK_THEME.surface,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: '#E5E7EB',
+    borderColor: DARK_THEME.border,
     marginBottom: 10,
   },
   searchInput: {
@@ -364,7 +368,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 10,
     fontSize: 14,
-    color: '#111827',
+    color: DARK_THEME.textPrimary,
   },
   clearSearchBtn: {
     paddingHorizontal: 12,
@@ -372,7 +376,7 @@ const styles = StyleSheet.create({
   },
   clearSearchText: {
     fontSize: 14,
-    color: '#6B7280',
+    color: DARK_THEME.textSecondary,
   },
   chipsScroll: {
     flexGrow: 0,
@@ -386,18 +390,22 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 999,
-    backgroundColor: '#E5E7EB',
+    backgroundColor: DARK_THEME.surface,
+    borderWidth: 1,
+    borderColor: DARK_THEME.border,
   },
   chipActive: {
-    backgroundColor: '#111827',
+    backgroundColor: DARK_THEME.accent,
+    borderColor: DARK_THEME.accent,
   },
   chipText: {
     fontSize: 12,
     fontWeight: '600',
-    color: '#374151',
+    color: DARK_THEME.textSecondary,
   },
   chipTextActive: {
-    color: '#FFFFFF',
+    color: DARK_THEME.bg,
+    fontWeight: '800',
   },
   sectionHeader: {
     flexDirection: 'row',
@@ -411,23 +419,23 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     letterSpacing: 0.8,
     textTransform: 'uppercase',
-    color: '#6B7280',
+    color: DARK_THEME.textSecondary,
   },
   sectionCount: {
     fontSize: 12,
     fontWeight: '600',
-    color: '#9CA3AF',
+    color: DARK_THEME.textMuted,
   },
   listContent: {
     paddingBottom: 24,
     gap: 8,
   },
   card: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: DARK_THEME.surface,
     borderRadius: 16,
     padding: 14,
     borderWidth: 1,
-    borderColor: '#E5E7EB',
+    borderColor: DARK_THEME.border,
     marginBottom: 8,
   },
   cardPressed: {
@@ -463,7 +471,7 @@ const styles = StyleSheet.create({
   appName: {
     fontSize: 13,
     fontWeight: '700',
-    color: '#111827',
+    color: DARK_THEME.textPrimary,
   },
   tagsRow: {
     flexDirection: 'row',
@@ -475,22 +483,27 @@ const styles = StyleSheet.create({
     fontSize: 9,
     fontWeight: '700',
     letterSpacing: 0.6,
-    color: '#059669',
+    color: DARK_THEME.accentBright,
   },
   ruleTag: {
     fontSize: 9,
     fontWeight: '700',
-    color: '#1D4ED8',
+    color: DARK_THEME.infoSoftText,
+  },
+  silentTag: {
+    fontSize: 9,
+    fontWeight: '700',
+    color: DARK_THEME.textMuted,
   },
   trackedTag: {
     fontSize: 9,
     fontWeight: '800',
-    color: '#065F46',
+    color: DARK_THEME.accentSoftText,
   },
   pendingTag: {
     fontSize: 9,
     fontWeight: '800',
-    color: '#D71920',
+    color: DARK_THEME.danger,
   },
   rightMeta: {
     alignItems: 'flex-end',
@@ -498,14 +511,14 @@ const styles = StyleSheet.create({
   },
   timestamp: {
     fontSize: 12,
-    color: '#6B7280',
+    color: DARK_THEME.textMuted,
     fontVariant: ['tabular-nums'],
   },
   amountPill: {
     fontSize: 12,
     fontWeight: '800',
-    color: '#111827',
-    backgroundColor: '#F3F4F6',
+    color: DARK_THEME.accentBright,
+    backgroundColor: DARK_THEME.accentSoft,
     paddingHorizontal: 8,
     paddingVertical: 2,
     borderRadius: 999,
@@ -513,73 +526,75 @@ const styles = StyleSheet.create({
   notifTitle: {
     fontSize: 15,
     fontWeight: '600',
-    color: '#111827',
+    color: DARK_THEME.textPrimary,
     marginBottom: 3,
   },
   notifText: {
     fontSize: 14,
     lineHeight: 20,
-    color: '#374151',
+    color: DARK_THEME.textSecondary,
   },
   trackActionBtn: {
     marginTop: 10,
     alignSelf: 'flex-start',
-    backgroundColor: '#111827',
+    backgroundColor: DARK_THEME.accent,
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderRadius: 999,
   },
   trackActionText: {
     fontSize: 11,
-    fontWeight: '700',
-    color: '#FFFFFF',
+    fontWeight: '800',
+    color: DARK_THEME.bg,
   },
   emptyContainer: {
     flexGrow: 1,
     justifyContent: 'center',
   },
   emptyCard: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: DARK_THEME.surface,
     borderRadius: 18,
     padding: 20,
     borderWidth: 1,
-    borderColor: '#E5E7EB',
+    borderColor: DARK_THEME.border,
     alignItems: 'center',
   },
   emptyHeading: {
     fontSize: 17,
     fontWeight: '700',
-    color: '#111827',
+    color: DARK_THEME.textPrimary,
     marginBottom: 8,
     textAlign: 'center',
   },
   emptyBody: {
     fontSize: 14,
     lineHeight: 20,
-    color: '#6B7280',
+    color: DARK_THEME.textSecondary,
     textAlign: 'center',
     marginBottom: 14,
   },
   ctaBtn: {
-    backgroundColor: '#111827',
+    backgroundColor: DARK_THEME.accent,
     paddingHorizontal: 18,
     paddingVertical: 11,
     borderRadius: 12,
   },
   ctaBtnText: {
-    color: '#FFFFFF',
+    color: DARK_THEME.bg,
     fontSize: 14,
-    fontWeight: '600',
+    fontWeight: '800',
   },
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.45)',
+    backgroundColor: DARK_THEME.overlay,
     justifyContent: 'flex-end',
   },
   modalCard: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: DARK_THEME.surface,
     borderTopLeftRadius: 22,
     borderTopRightRadius: 22,
+    borderTopWidth: 1,
+    borderColor: DARK_THEME.border,
     padding: 20,
     maxHeight: '85%',
   },
@@ -596,15 +611,15 @@ const styles = StyleSheet.create({
   modalAppName: {
     fontSize: 17,
     fontWeight: '700',
-    color: '#111827',
+    color: DARK_THEME.textPrimary,
   },
   modalPkg: {
     fontSize: 12,
-    color: '#6B7280',
+    color: DARK_THEME.textMuted,
     marginTop: 2,
   },
   modalCloseBtn: {
-    backgroundColor: '#F3F4F6',
+    backgroundColor: DARK_THEME.surfaceElevated,
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 999,
@@ -612,28 +627,30 @@ const styles = StyleSheet.create({
   modalCloseText: {
     fontSize: 13,
     fontWeight: '600',
-    color: '#374151',
+    color: DARK_THEME.textSecondary,
   },
   modalTimestamp: {
     fontSize: 12,
-    color: '#6B7280',
+    color: DARK_THEME.textSecondary,
     marginBottom: 12,
   },
   modalTitle: {
     fontSize: 16,
     fontWeight: '700',
-    color: '#111827',
+    color: DARK_THEME.textPrimary,
     marginBottom: 6,
   },
   modalBody: {
     fontSize: 15,
     lineHeight: 22,
-    color: '#1F2937',
+    color: DARK_THEME.textSecondary,
     marginBottom: 16,
   },
   cryptoBox: {
-    backgroundColor: '#111827',
+    backgroundColor: DARK_THEME.bg,
     borderRadius: 12,
+    borderWidth: 1,
+    borderColor: DARK_THEME.border,
     padding: 14,
     marginBottom: 16,
   },
@@ -641,13 +658,13 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '700',
     letterSpacing: 1,
-    color: '#34D399',
+    color: DARK_THEME.accentBright,
     marginBottom: 8,
   },
   cryptoLine: {
     fontSize: 11,
     lineHeight: 17,
-    color: '#E5E7EB',
+    color: DARK_THEME.textSecondary,
     fontFamily: 'monospace',
   },
   modalButtonsRow: {
@@ -656,25 +673,27 @@ const styles = StyleSheet.create({
   },
   modalTrackBtn: {
     flex: 1,
-    backgroundColor: '#111827',
+    backgroundColor: DARK_THEME.accent,
     borderRadius: 12,
     paddingVertical: 12,
     alignItems: 'center',
   },
   modalTrackText: {
-    color: '#FFFFFF',
+    color: DARK_THEME.bg,
     fontSize: 14,
-    fontWeight: '700',
+    fontWeight: '800',
   },
   deleteBtn: {
-    backgroundColor: '#FEE2E2',
+    backgroundColor: DARK_THEME.dangerBg,
+    borderWidth: 1,
+    borderColor: DARK_THEME.dangerBorder,
     borderRadius: 12,
     paddingVertical: 12,
     paddingHorizontal: 18,
     alignItems: 'center',
   },
   deleteBtnText: {
-    color: '#B91C1C',
+    color: DARK_THEME.danger,
     fontSize: 14,
     fontWeight: '700',
   },

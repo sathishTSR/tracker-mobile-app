@@ -64,24 +64,30 @@ export const PAYMENT_APPS = [
 export const RULE_PRESETS = [
   {
     name: 'HDFC Bank Debit',
-    keywords: ['alerts@hdfcbank.bank.in', 'debited'],
+    senderKeywords: ['alerts@hdfcbank.bank.in', 'HDFC Bank'],
+    messageKeywords: ['debited'],
     matchMode: 'all',
     extractAmount: true,
     autoPrompt: true,
+    includeSilent: true,
   },
   {
     name: 'Bank / UPI Debit',
-    keywords: ['debited'],
+    senderKeywords: [],
+    messageKeywords: ['debited'],
     matchMode: 'all',
     extractAmount: true,
     autoPrompt: true,
+    includeSilent: true,
   },
   {
     name: 'UPI Paid Alert',
-    keywords: ['paid'],
+    senderKeywords: [],
+    messageKeywords: ['paid'],
     matchMode: 'any',
     extractAmount: true,
     autoPrompt: true,
+    includeSilent: true,
   },
 ];
 

@@ -12,6 +12,7 @@ import {
   View,
 } from 'react-native';
 import { RULE_PRESETS } from '../constants/categories';
+import { DARK_THEME } from '../constants/theme';
 import { getAppBadgeColor, getAppInitials } from '../utils/formatters';
 
 export function AppsTab({
@@ -28,10 +29,12 @@ export function AppsTab({
   const [showSelectedOnly, setShowSelectedOnly] = useState(false);
   const [ruleModalApp, setRuleModalApp] = useState(null);
   const [ruleName, setRuleName] = useState('');
-  const [keywordsInput, setKeywordsInput] = useState('');
+  const [senderInput, setSenderInput] = useState('');
+  const [messageInput, setMessageInput] = useState('');
   const [matchMode, setMatchMode] = useState('all');
   const [extractAmount, setExtractAmount] = useState(true);
   const [autoPrompt, setAutoPrompt] = useState(true);
+  const [includeSilent, setIncludeSilent] = useState(true);
 
   const allowedSet = useMemo(() => new Set(allowedPackages), [allowedPackages]);
 
@@ -80,44 +83,59 @@ export function AppsTab({
   const openRulesForApp = (app) => {
     setRuleModalApp(app);
     setRuleName('');
-    setKeywordsInput('');
+    setSenderInput('');
+    setMessageInput('');
     setMatchMode('all');
     setExtractAmount(true);
     setAutoPrompt(true);
+    setIncludeSilent(true);
   };
 
   const handleApplyPreset = (preset) => {
     setRuleName(preset.name);
-    setKeywordsInput(preset.keywords.join(', '));
+    setSenderInput((preset.senderKeywords || []).join(', '));
+    setMessageInput((preset.messageKeywords || []).join(', '));
     setMatchMode(preset.matchMode);
     setExtractAmount(preset.extractAmount);
     setAutoPrompt(preset.autoPrompt);
+    setIncludeSilent(preset.includeSilent !== false);
   };
 
   const handleAddRule = () => {
     if (!ruleModalApp) {
       return;
     }
-    const keywords = keywordsInput
+    const senderKeywords = senderInput
       .split(',')
       .map((k) => k.trim())
       .filter(Boolean);
 
+    const messageKeywords = messageInput
+      .split(',')
+      .map((k) => k.trim())
+      .filter(Boolean);
+
+    const defaultName =
+      senderKeywords[0] || messageKeywords[0] || 'All Notifications';
+
     const newRule = {
       id: `rule-${Date.now()}`,
       packageName: ruleModalApp.packageName,
-      name: ruleName.trim() || (keywords.length > 0 ? keywords[0] : 'All Notifications'),
+      name: ruleName.trim() || defaultName,
       enabled: true,
-      keywords,
+      senderKeywords,
+      messageKeywords,
       matchMode,
       extractAmount,
       autoPrompt,
+      includeSilent,
     };
 
     const nextAppRules = [...activeModalRules, newRule];
     onSaveRulesForApp(ruleModalApp.packageName, nextAppRules, true);
     setRuleName('');
-    setKeywordsInput('');
+    setSenderInput('');
+    setMessageInput('');
   };
 
   const handleToggleRuleEnabled = (ruleId) => {
@@ -171,8 +189,8 @@ export function AppsTab({
         <Switch
           value={enabled}
           onValueChange={() => onTogglePackage(item.packageName)}
-          trackColor={{ false: '#D1D5DB', true: '#111827' }}
-          thumbColor={enabled ? '#FFFFFF' : '#F9FAFB'}
+          trackColor={{ false: DARK_THEME.border, true: DARK_THEME.accent }}
+          thumbColor="#FFFFFF"
         />
       </View>
     );
@@ -208,7 +226,7 @@ export function AppsTab({
           value={searchQuery}
           onChangeText={setSearchQuery}
           placeholder="Search apps (e.g. Gmail, Messages, GPay)..."
-          placeholderTextColor="#9CA3AF"
+          placeholderTextColor={DARK_THEME.textMuted}
           autoCapitalize="none"
           autoCorrect={false}
           style={styles.searchInput}
@@ -242,7 +260,7 @@ export function AppsTab({
 
       {loadingApps && apps.length === 0 ? (
         <View style={styles.loadingState}>
-          <ActivityIndicator size="large" color="#111827" />
+          <ActivityIndicator size="large" color={DARK_THEME.accent} />
           <Text style={styles.loadingText}>Loading installed apps...</Text>
         </View>
       ) : (
@@ -300,16 +318,23 @@ export function AppsTab({
                           <View style={styles.ruleCardMeta}>
                             <Text style={styles.ruleCardName}>{rule.name}</Text>
                             <Text style={styles.ruleCardKeywords}>
-                              {rule.keywords.length > 0
-                                ? `${rule.matchMode === 'any' ? 'ANY' : 'ALL'}: ${rule.keywords.join(', ')}`
-                                : 'All notifications'}
+                              {rule.senderKeywords?.length > 0
+                                ? `Sender: ${rule.senderKeywords.join(', ')}`
+                                : 'Any sender'}
+                              {' • '}
+                              {rule.messageKeywords?.length > 0
+                                ? `Msg (${rule.matchMode === 'any' ? 'ANY' : 'ALL'}): ${rule.messageKeywords.join(', ')}`
+                                : rule.keywords?.length > 0
+                                  ? `Msg: ${rule.keywords.join(', ')}`
+                                  : 'Any message'}
+                              {rule.includeSilent !== false ? ' • Silent ON' : ''}
                               {rule.extractAmount ? ' • Track Rs./₹' : ''}
                             </Text>
                           </View>
                           <Switch
                             value={rule.enabled}
                             onValueChange={() => handleToggleRuleEnabled(rule.id)}
-                            trackColor={{ false: '#D1D5DB', true: '#111827' }}
+                            trackColor={{ false: DARK_THEME.border, true: DARK_THEME.accent }}
                             thumbColor="#FFFFFF"
                           />
                         </View>
@@ -343,18 +368,31 @@ export function AppsTab({
                   value={ruleName}
                   onChangeText={setRuleName}
                   placeholder="e.g. HDFC Bank Debit Email"
-                  placeholderTextColor="#9CA3AF"
+                  placeholderTextColor={DARK_THEME.textMuted}
                   style={styles.input}
                 />
 
                 <Text style={styles.label}>
-                  Keywords / Sender Filter (comma-separated)
+                  Sender to Track (optional, comma-separated)
                 </Text>
                 <TextInput
-                  value={keywordsInput}
-                  onChangeText={setKeywordsInput}
-                  placeholder="e.g. alerts@hdfcbank.bank.in, debited"
-                  placeholderTextColor="#9CA3AF"
+                  value={senderInput}
+                  onChangeText={setSenderInput}
+                  placeholder="e.g. alerts@hdfcbank.bank.in, HDFC Bank"
+                  placeholderTextColor={DARK_THEME.textMuted}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  style={styles.input}
+                />
+
+                <Text style={styles.label}>
+                  Message Keywords to Track (optional, comma-separated)
+                </Text>
+                <TextInput
+                  value={messageInput}
+                  onChangeText={setMessageInput}
+                  placeholder="e.g. debited, spent"
+                  placeholderTextColor={DARK_THEME.textMuted}
                   autoCapitalize="none"
                   autoCorrect={false}
                   style={styles.input}
@@ -402,7 +440,7 @@ export function AppsTab({
                   <Switch
                     value={extractAmount}
                     onValueChange={setExtractAmount}
-                    trackColor={{ false: '#D1D5DB', true: '#111827' }}
+                    trackColor={{ false: DARK_THEME.border, true: DARK_THEME.accent }}
                     thumbColor="#FFFFFF"
                   />
                 </View>
@@ -414,7 +452,19 @@ export function AppsTab({
                   <Switch
                     value={autoPrompt}
                     onValueChange={setAutoPrompt}
-                    trackColor={{ false: '#D1D5DB', true: '#111827' }}
+                    trackColor={{ false: DARK_THEME.border, true: DARK_THEME.accent }}
+                    thumbColor="#FFFFFF"
+                  />
+                </View>
+
+                <View style={styles.toggleRow}>
+                  <Text style={styles.toggleLabel}>
+                    Track Silent / Low-Priority Notifications
+                  </Text>
+                  <Switch
+                    value={includeSilent}
+                    onValueChange={setIncludeSilent}
+                    trackColor={{ false: DARK_THEME.border, true: DARK_THEME.accent }}
                     thumbColor="#FFFFFF"
                   />
                 </View>
@@ -441,12 +491,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    backgroundColor: '#FFFFFF',
+    backgroundColor: DARK_THEME.surface,
     borderRadius: 14,
     paddingHorizontal: 14,
     paddingVertical: 12,
     borderWidth: 1,
-    borderColor: '#E5E7EB',
+    borderColor: DARK_THEME.border,
     marginBottom: 10,
     gap: 8,
   },
@@ -456,11 +506,11 @@ const styles = StyleSheet.create({
   summaryTitle: {
     fontSize: 15,
     fontWeight: '700',
-    color: '#111827',
+    color: DARK_THEME.textPrimary,
   },
   summarySubtitle: {
     fontSize: 12,
-    color: '#6B7280',
+    color: DARK_THEME.textSecondary,
     marginTop: 2,
   },
   summaryActions: {
@@ -468,7 +518,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   smallPillBtn: {
-    backgroundColor: '#F3F4F6',
+    backgroundColor: DARK_THEME.surfaceElevated,
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderRadius: 999,
@@ -476,15 +526,15 @@ const styles = StyleSheet.create({
   smallPillText: {
     fontSize: 12,
     fontWeight: '600',
-    color: '#374151',
+    color: DARK_THEME.textSecondary,
   },
   searchRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#FFFFFF',
+    backgroundColor: DARK_THEME.surface,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: '#E5E7EB',
+    borderColor: DARK_THEME.border,
     marginBottom: 10,
   },
   searchInput: {
@@ -492,7 +542,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 10,
     fontSize: 14,
-    color: '#111827',
+    color: DARK_THEME.textPrimary,
   },
   clearSearchBtn: {
     paddingHorizontal: 12,
@@ -500,7 +550,7 @@ const styles = StyleSheet.create({
   },
   clearSearchText: {
     fontSize: 14,
-    color: '#6B7280',
+    color: DARK_THEME.textSecondary,
   },
   filterChipsRow: {
     flexDirection: 'row',
@@ -511,18 +561,22 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 999,
-    backgroundColor: '#E5E7EB',
+    backgroundColor: DARK_THEME.surface,
+    borderWidth: 1,
+    borderColor: DARK_THEME.border,
   },
   chipActive: {
-    backgroundColor: '#111827',
+    backgroundColor: DARK_THEME.accent,
+    borderColor: DARK_THEME.accent,
   },
   chipText: {
     fontSize: 12,
     fontWeight: '600',
-    color: '#374151',
+    color: DARK_THEME.textSecondary,
   },
   chipTextActive: {
-    color: '#FFFFFF',
+    color: DARK_THEME.bg,
+    fontWeight: '800',
   },
   listContent: {
     gap: 8,
@@ -531,16 +585,16 @@ const styles = StyleSheet.create({
   appRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#FFFFFF',
+    backgroundColor: DARK_THEME.surface,
     borderRadius: 14,
     padding: 12,
     borderWidth: 1,
-    borderColor: '#E5E7EB',
+    borderColor: DARK_THEME.border,
     gap: 12,
   },
   appRowSelected: {
-    borderColor: '#111827',
-    backgroundColor: '#FAFAFA',
+    borderColor: DARK_THEME.accent,
+    backgroundColor: DARK_THEME.surfaceAlt,
   },
   avatar: {
     width: 38,
@@ -560,17 +614,17 @@ const styles = StyleSheet.create({
   appName: {
     fontSize: 15,
     fontWeight: '600',
-    color: '#111827',
+    color: DARK_THEME.textPrimary,
   },
   packageName: {
     fontSize: 11,
-    color: '#6B7280',
+    color: DARK_THEME.textMuted,
     marginTop: 1,
   },
   ruleLinkPill: {
     alignSelf: 'flex-start',
     marginTop: 5,
-    backgroundColor: '#EFF6FF',
+    backgroundColor: DARK_THEME.infoSoft,
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: 999,
@@ -578,7 +632,7 @@ const styles = StyleSheet.create({
   ruleLinkText: {
     fontSize: 11,
     fontWeight: '700',
-    color: '#1D4ED8',
+    color: DARK_THEME.infoSoftText,
   },
   loadingState: {
     flex: 1,
@@ -588,7 +642,7 @@ const styles = StyleSheet.create({
   },
   loadingText: {
     fontSize: 14,
-    color: '#6B7280',
+    color: DARK_THEME.textSecondary,
   },
   emptyContainer: {
     flexGrow: 1,
@@ -599,17 +653,19 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     fontSize: 14,
     lineHeight: 20,
-    color: '#6B7280',
+    color: DARK_THEME.textSecondary,
   },
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.45)',
+    backgroundColor: DARK_THEME.overlay,
     justifyContent: 'flex-end',
   },
   modalSheet: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: DARK_THEME.surface,
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
+    borderTopWidth: 1,
+    borderColor: DARK_THEME.border,
     padding: 20,
     maxHeight: '88%',
   },
@@ -626,15 +682,15 @@ const styles = StyleSheet.create({
   modalTitle: {
     fontSize: 18,
     fontWeight: '800',
-    color: '#111827',
+    color: DARK_THEME.textPrimary,
   },
   modalPkg: {
     fontSize: 11,
-    color: '#6B7280',
+    color: DARK_THEME.textMuted,
     marginTop: 2,
   },
   modalCloseBtn: {
-    backgroundColor: '#F3F4F6',
+    backgroundColor: DARK_THEME.surfaceElevated,
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 999,
@@ -642,12 +698,12 @@ const styles = StyleSheet.create({
   modalCloseText: {
     fontSize: 12,
     fontWeight: '600',
-    color: '#374151',
+    color: DARK_THEME.textSecondary,
   },
   modalHint: {
     fontSize: 12,
     lineHeight: 17,
-    color: '#4B5563',
+    color: DARK_THEME.textSecondary,
     marginBottom: 12,
   },
   rulesList: {
@@ -655,11 +711,11 @@ const styles = StyleSheet.create({
     marginBottom: 14,
   },
   ruleCard: {
-    backgroundColor: '#F9FAFB',
+    backgroundColor: DARK_THEME.surfaceAlt,
     borderRadius: 12,
     padding: 12,
     borderWidth: 1,
-    borderColor: '#E5E7EB',
+    borderColor: DARK_THEME.border,
   },
   ruleCardTop: {
     flexDirection: 'row',
@@ -673,11 +729,11 @@ const styles = StyleSheet.create({
   ruleCardName: {
     fontSize: 14,
     fontWeight: '700',
-    color: '#111827',
+    color: DARK_THEME.textPrimary,
   },
   ruleCardKeywords: {
     fontSize: 12,
-    color: '#4B5563',
+    color: DARK_THEME.textSecondary,
     marginTop: 2,
   },
   removeRuleBtn: {
@@ -687,12 +743,12 @@ const styles = StyleSheet.create({
   removeRuleText: {
     fontSize: 12,
     fontWeight: '600',
-    color: '#DC2626',
+    color: DARK_THEME.danger,
   },
   sectionHeading: {
     fontSize: 14,
     fontWeight: '800',
-    color: '#111827',
+    color: DARK_THEME.textPrimary,
     marginBottom: 8,
   },
   presetsRow: {
@@ -702,7 +758,7 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   presetPill: {
-    backgroundColor: '#F3F4F6',
+    backgroundColor: DARK_THEME.surfaceElevated,
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: 999,
@@ -710,23 +766,23 @@ const styles = StyleSheet.create({
   presetText: {
     fontSize: 11,
     fontWeight: '700',
-    color: '#111827',
+    color: DARK_THEME.accentBright,
   },
   label: {
     fontSize: 12,
     fontWeight: '700',
-    color: '#374151',
+    color: DARK_THEME.textSecondary,
     marginBottom: 5,
   },
   input: {
-    backgroundColor: '#F9FAFB',
+    backgroundColor: DARK_THEME.surfaceAlt,
     borderWidth: 1,
-    borderColor: '#D1D5DB',
+    borderColor: DARK_THEME.border,
     borderRadius: 10,
     paddingHorizontal: 12,
     paddingVertical: 10,
     fontSize: 14,
-    color: '#111827',
+    color: DARK_THEME.textPrimary,
     marginBottom: 10,
   },
   modeRow: {
@@ -738,19 +794,20 @@ const styles = StyleSheet.create({
     flex: 1,
     paddingVertical: 8,
     borderRadius: 8,
-    backgroundColor: '#E5E7EB',
+    backgroundColor: DARK_THEME.surfaceElevated,
     alignItems: 'center',
   },
   modeBtnActive: {
-    backgroundColor: '#111827',
+    backgroundColor: DARK_THEME.accent,
   },
   modeBtnText: {
     fontSize: 12,
     fontWeight: '600',
-    color: '#374151',
+    color: DARK_THEME.textSecondary,
   },
   modeBtnTextActive: {
-    color: '#FFFFFF',
+    color: DARK_THEME.bg,
+    fontWeight: '700',
   },
   toggleRow: {
     flexDirection: 'row',
@@ -762,10 +819,10 @@ const styles = StyleSheet.create({
   toggleLabel: {
     fontSize: 13,
     fontWeight: '600',
-    color: '#111827',
+    color: DARK_THEME.textPrimary,
   },
   addRuleBtn: {
-    backgroundColor: '#111827',
+    backgroundColor: DARK_THEME.accent,
     borderRadius: 12,
     paddingVertical: 13,
     alignItems: 'center',
@@ -773,8 +830,8 @@ const styles = StyleSheet.create({
     marginBottom: 10,
   },
   addRuleBtnText: {
-    color: '#FFFFFF',
+    color: DARK_THEME.bg,
     fontSize: 14,
-    fontWeight: '700',
+    fontWeight: '800',
   },
 });

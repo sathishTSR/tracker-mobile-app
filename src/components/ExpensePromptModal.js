@@ -10,6 +10,7 @@ import {
   View,
 } from 'react-native';
 import { EXPENSE_CATEGORIES, formatINR } from '../constants/categories';
+import { DARK_THEME } from '../constants/theme';
 
 function ExpensePromptForm({
   draft,
@@ -149,7 +150,7 @@ function ExpensePromptForm({
           if (error) setError('');
         }}
         placeholder="0.00"
-        placeholderTextColor="#9CA3AF"
+        placeholderTextColor={DARK_THEME.textMuted}
         keyboardType="decimal-pad"
         style={styles.amountInput}
       />
@@ -198,7 +199,7 @@ function ExpensePromptForm({
         value={merchant}
         onChangeText={setMerchant}
         placeholder="e.g. HDFC UPI, Swiggy, Local Store"
-        placeholderTextColor="#9CA3AF"
+        placeholderTextColor={DARK_THEME.textMuted}
         style={styles.input}
       />
 
@@ -207,7 +208,7 @@ function ExpensePromptForm({
         value={note}
         onChangeText={setNote}
         placeholder="e.g. Morning coffee & veggies"
-        placeholderTextColor="#9CA3AF"
+        placeholderTextColor={DARK_THEME.textMuted}
         style={styles.input}
       />
 
@@ -221,7 +222,7 @@ function ExpensePromptForm({
         <Switch
           value={includeInSplit}
           onValueChange={setIncludeInSplit}
-          trackColor={{ false: '#D1D5DB', true: '#111827' }}
+          trackColor={{ false: DARK_THEME.border, true: DARK_THEME.accent }}
           thumbColor="#FFFFFF"
         />
       </View>
@@ -295,7 +296,7 @@ function ExpensePromptForm({
                 value={participantsText}
                 onChangeText={setParticipantsText}
                 placeholder="e.g. Arun, Priya"
-                placeholderTextColor="#9CA3AF"
+                placeholderTextColor={DARK_THEME.textMuted}
                 style={styles.input}
               />
             </View>
@@ -369,13 +370,15 @@ export function ExpensePromptModal({
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.5)',
+    backgroundColor: DARK_THEME.overlay,
     justifyContent: 'flex-end',
   },
   sheet: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: DARK_THEME.surface,
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
+    borderTopWidth: 1,
+    borderColor: DARK_THEME.border,
     padding: 20,
     maxHeight: '90%',
   },
@@ -399,21 +402,21 @@ const styles = StyleSheet.create({
     width: 7,
     height: 7,
     borderRadius: 4,
-    backgroundColor: '#D71920',
+    backgroundColor: DARK_THEME.accent,
   },
   eyebrow: {
     fontSize: 10,
     fontWeight: '700',
     letterSpacing: 1,
-    color: '#6B7280',
+    color: DARK_THEME.accentBright,
   },
   heading: {
     fontSize: 20,
     fontWeight: '800',
-    color: '#111827',
+    color: DARK_THEME.textPrimary,
   },
   closePill: {
-    backgroundColor: '#F3F4F6',
+    backgroundColor: DARK_THEME.surfaceElevated,
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 999,
@@ -421,14 +424,14 @@ const styles = StyleSheet.create({
   closeText: {
     fontSize: 12,
     fontWeight: '600',
-    color: '#374151',
+    color: DARK_THEME.textSecondary,
   },
   notifPreviewBox: {
-    backgroundColor: '#F9FAFB',
+    backgroundColor: DARK_THEME.surfaceAlt,
     borderRadius: 12,
     padding: 12,
     borderWidth: 1,
-    borderColor: '#E5E7EB',
+    borderColor: DARK_THEME.border,
     marginBottom: 14,
   },
   notifPreviewHeader: {
@@ -440,13 +443,13 @@ const styles = StyleSheet.create({
   notifAppLabel: {
     fontSize: 12,
     fontWeight: '700',
-    color: '#1D4ED8',
+    color: DARK_THEME.infoSoftText,
   },
   ruleBadge: {
     fontSize: 10,
     fontWeight: '700',
-    color: '#065F46',
-    backgroundColor: '#D1FAE5',
+    color: DARK_THEME.accentSoftText,
+    backgroundColor: DARK_THEME.accentSoft,
     paddingHorizontal: 7,
     paddingVertical: 2,
     borderRadius: 999,
@@ -454,30 +457,30 @@ const styles = StyleSheet.create({
   notifTitle: {
     fontSize: 13,
     fontWeight: '600',
-    color: '#111827',
+    color: DARK_THEME.textPrimary,
     marginBottom: 2,
   },
   notifBody: {
     fontSize: 12,
     lineHeight: 17,
-    color: '#4B5563',
+    color: DARK_THEME.textSecondary,
   },
   label: {
     fontSize: 12,
     fontWeight: '700',
-    color: '#374151',
+    color: DARK_THEME.textSecondary,
     marginBottom: 6,
   },
   amountInput: {
-    backgroundColor: '#F9FAFB',
+    backgroundColor: DARK_THEME.surfaceAlt,
     borderWidth: 1,
-    borderColor: '#D1D5DB',
+    borderColor: DARK_THEME.border,
     borderRadius: 12,
     paddingHorizontal: 14,
     paddingVertical: 12,
     fontSize: 22,
     fontWeight: '800',
-    color: '#111827',
+    color: DARK_THEME.textPrimary,
     marginBottom: 14,
   },
   chipsWrap: {
@@ -491,13 +494,13 @@ const styles = StyleSheet.create({
     paddingVertical: 7,
     borderRadius: 999,
     borderWidth: 1,
-    borderColor: '#D1D5DB',
-    backgroundColor: '#FFFFFF',
+    borderColor: DARK_THEME.border,
+    backgroundColor: DARK_THEME.surfaceAlt,
   },
   chipText: {
     fontSize: 12,
     fontWeight: '600',
-    color: '#374151',
+    color: DARK_THEME.textSecondary,
   },
   chipTextActive: {
     color: '#FFFFFF',
@@ -506,39 +509,40 @@ const styles = StyleSheet.create({
     paddingHorizontal: 11,
     paddingVertical: 6,
     borderRadius: 10,
-    backgroundColor: '#F3F4F6',
+    backgroundColor: DARK_THEME.surfaceAlt,
   },
   subChipActive: {
-    backgroundColor: '#111827',
+    backgroundColor: DARK_THEME.accent,
   },
   subChipText: {
     fontSize: 12,
     fontWeight: '600',
-    color: '#4B5563',
+    color: DARK_THEME.textSecondary,
   },
   subChipTextActive: {
-    color: '#FFFFFF',
+    color: DARK_THEME.bg,
+    fontWeight: '700',
   },
   input: {
-    backgroundColor: '#F9FAFB',
+    backgroundColor: DARK_THEME.surfaceAlt,
     borderWidth: 1,
-    borderColor: '#D1D5DB',
+    borderColor: DARK_THEME.border,
     borderRadius: 10,
     paddingHorizontal: 12,
     paddingVertical: 10,
     fontSize: 14,
-    color: '#111827',
+    color: DARK_THEME.textPrimary,
     marginBottom: 12,
   },
   splitToggleRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    backgroundColor: '#F9FAFB',
+    backgroundColor: DARK_THEME.surfaceAlt,
     borderRadius: 12,
     padding: 12,
     borderWidth: 1,
-    borderColor: '#E5E7EB',
+    borderColor: DARK_THEME.border,
     marginBottom: 12,
   },
   splitToggleText: {
@@ -548,19 +552,19 @@ const styles = StyleSheet.create({
   splitToggleTitle: {
     fontSize: 14,
     fontWeight: '700',
-    color: '#111827',
+    color: DARK_THEME.textPrimary,
   },
   splitToggleSub: {
     fontSize: 12,
-    color: '#6B7280',
+    color: DARK_THEME.textSecondary,
     marginTop: 2,
   },
   splitBox: {
-    backgroundColor: '#F9FAFB',
+    backgroundColor: DARK_THEME.surfaceAlt,
     borderRadius: 12,
     padding: 12,
     borderWidth: 1,
-    borderColor: '#E5E7EB',
+    borderColor: DARK_THEME.border,
     marginBottom: 12,
   },
   splitModeRow: {
@@ -572,51 +576,52 @@ const styles = StyleSheet.create({
     flex: 1,
     paddingVertical: 8,
     borderRadius: 8,
-    backgroundColor: '#E5E7EB',
+    backgroundColor: DARK_THEME.surfaceElevated,
     alignItems: 'center',
   },
   modeBtnActive: {
-    backgroundColor: '#111827',
+    backgroundColor: DARK_THEME.accent,
   },
   modeBtnText: {
     fontSize: 12,
     fontWeight: '600',
-    color: '#374151',
+    color: DARK_THEME.textSecondary,
   },
   modeBtnTextActive: {
-    color: '#FFFFFF',
+    color: DARK_THEME.bg,
+    fontWeight: '700',
   },
   existingSplitList: {
     gap: 6,
   },
   existingSplitItem: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: DARK_THEME.surface,
     borderRadius: 10,
     padding: 10,
     borderWidth: 1,
-    borderColor: '#D1D5DB',
+    borderColor: DARK_THEME.border,
   },
   existingSplitItemActive: {
-    borderColor: '#111827',
-    backgroundColor: '#F3F4F6',
+    borderColor: DARK_THEME.accent,
+    backgroundColor: DARK_THEME.surfaceElevated,
   },
   existingSplitTitle: {
     fontSize: 13,
     fontWeight: '700',
-    color: '#111827',
+    color: DARK_THEME.textPrimary,
   },
   existingSplitMeta: {
     fontSize: 11,
-    color: '#6B7280',
+    color: DARK_THEME.textSecondary,
     marginTop: 2,
   },
   splitHint: {
     fontSize: 12,
-    color: '#4B5563',
+    color: DARK_THEME.textSecondary,
     marginBottom: 8,
   },
   errorText: {
-    color: '#DC2626',
+    color: DARK_THEME.danger,
     fontSize: 13,
     fontWeight: '600',
     marginBottom: 10,
@@ -628,7 +633,7 @@ const styles = StyleSheet.create({
     marginBottom: 10,
   },
   ignoreBtn: {
-    backgroundColor: '#F3F4F6',
+    backgroundColor: DARK_THEME.surfaceElevated,
     borderRadius: 12,
     paddingVertical: 13,
     paddingHorizontal: 18,
@@ -638,11 +643,11 @@ const styles = StyleSheet.create({
   ignoreBtnText: {
     fontSize: 14,
     fontWeight: '600',
-    color: '#374151',
+    color: DARK_THEME.textSecondary,
   },
   saveBtn: {
     flex: 1,
-    backgroundColor: '#111827',
+    backgroundColor: DARK_THEME.accent,
     borderRadius: 12,
     paddingVertical: 13,
     alignItems: 'center',
@@ -650,8 +655,8 @@ const styles = StyleSheet.create({
   },
   saveBtnText: {
     fontSize: 14,
-    fontWeight: '700',
-    color: '#FFFFFF',
+    fontWeight: '800',
+    color: DARK_THEME.bg,
   },
   btnDisabled: {
     opacity: 0.6,

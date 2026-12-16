@@ -9,6 +9,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { DARK_THEME } from '../constants/theme';
 
 export function SettingsModal({
   visible,
@@ -113,7 +114,7 @@ export function SettingsModal({
             value={currentPin}
             onChangeText={setCurrentPin}
             placeholder="Current PIN or passphrase"
-            placeholderTextColor="#9CA3AF"
+            placeholderTextColor={DARK_THEME.textMuted}
             secureTextEntry
             autoCapitalize="none"
             style={styles.input}
@@ -122,7 +123,7 @@ export function SettingsModal({
             value={newPin}
             onChangeText={setNewPin}
             placeholder="New PIN or passphrase (min 4 chars)"
-            placeholderTextColor="#9CA3AF"
+            placeholderTextColor={DARK_THEME.textMuted}
             secureTextEntry
             autoCapitalize="none"
             style={styles.input}
@@ -161,14 +162,16 @@ export function SettingsModal({
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.45)',
+    backgroundColor: DARK_THEME.overlay,
     justifyContent: 'center',
     padding: 20,
   },
   card: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: DARK_THEME.surface,
     borderRadius: 20,
     padding: 20,
+    borderWidth: 1,
+    borderColor: DARK_THEME.border,
   },
   header: {
     flexDirection: 'row',
@@ -179,10 +182,10 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 18,
     fontWeight: '700',
-    color: '#111827',
+    color: DARK_THEME.textPrimary,
   },
   closeBtn: {
-    backgroundColor: '#F3F4F6',
+    backgroundColor: DARK_THEME.surfaceElevated,
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 999,
@@ -190,71 +193,73 @@ const styles = StyleSheet.create({
   closeText: {
     fontSize: 13,
     fontWeight: '600',
-    color: '#374151',
+    color: DARK_THEME.textSecondary,
   },
   sectionTitle: {
     fontSize: 13,
     fontWeight: '700',
-    color: '#374151',
+    color: DARK_THEME.textSecondary,
     marginBottom: 8,
   },
   input: {
-    backgroundColor: '#F9FAFB',
+    backgroundColor: DARK_THEME.surfaceAlt,
     borderWidth: 1,
-    borderColor: '#D1D5DB',
+    borderColor: DARK_THEME.border,
     borderRadius: 10,
     paddingHorizontal: 12,
     paddingVertical: 10,
     fontSize: 14,
-    color: '#111827',
+    color: DARK_THEME.textPrimary,
     marginBottom: 10,
   },
   errorText: {
     fontSize: 13,
-    color: '#DC2626',
+    color: DARK_THEME.danger,
     marginBottom: 8,
   },
   successText: {
     fontSize: 13,
-    color: '#059669',
+    color: DARK_THEME.accentBright,
     marginBottom: 8,
   },
   primaryBtn: {
-    backgroundColor: '#111827',
+    backgroundColor: DARK_THEME.accent,
     borderRadius: 10,
     paddingVertical: 12,
     alignItems: 'center',
   },
   primaryBtnText: {
-    color: '#FFFFFF',
+    color: DARK_THEME.bg,
     fontSize: 14,
-    fontWeight: '700',
+    fontWeight: '800',
   },
   divider: {
     height: 1,
-    backgroundColor: '#E5E7EB',
+    backgroundColor: DARK_THEME.border,
     marginVertical: 16,
   },
   secondaryBtn: {
-    backgroundColor: '#F3F4F6',
+    backgroundColor: DARK_THEME.surfaceElevated,
     borderRadius: 10,
     paddingVertical: 12,
     alignItems: 'center',
     marginBottom: 10,
   },
   secondaryBtnText: {
-    color: '#111827',
+    color: DARK_THEME.textPrimary,
     fontSize: 14,
     fontWeight: '600',
   },
   dangerBtn: {
-    backgroundColor: '#FEE2E2',
+    backgroundColor: DARK_THEME.dangerBg,
+    borderWidth: 1,
+    borderColor: DARK_THEME.dangerBorder,
     borderRadius: 10,
     paddingVertical: 12,
     alignItems: 'center',
   },
   dangerBtnText: {
-    color: '#B91C1C',
+    color: DARK_THEME.danger,
     fontSize: 14,
     fontWeight: '700',
   },

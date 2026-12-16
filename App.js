@@ -12,6 +12,8 @@ import {
 } from 'react-native';
 import {
   addNotificationListener,
+  addVaultUpdatedListener,
+  canDrawOverlays,
   changeVaultPassphrase,
   clearStoredNotifications,
   deleteEncryptedExpense,
@@ -31,6 +33,7 @@ import {
   lockVault,
   openExternalApp,
   openNotificationListenerSettings,
+  openOverlaySettings,
   resetVault,
   saveEncryptedExpense,
   saveEncryptedSplit,
@@ -47,6 +50,7 @@ import { HistoryTab } from './src/components/HistoryTab';
 import { SettingsModal } from './src/components/SettingsModal';
 import { SplitsTab } from './src/components/SplitsTab';
 import { VaultScreen } from './src/components/VaultScreen';
+import { DARK_THEME } from './src/constants/theme';
 import { mergeNotifications } from './src/utils/formatters';
 
 function buildDraftFromNotification(notif) {
@@ -74,6 +78,9 @@ export default function App() {
 
   const [listenerEnabled, setListenerEnabled] = useState(() =>
     nativeAvailable ? isNotificationListenerEnabled() : false
+  );
+  const [overlayEnabled, setOverlayEnabled] = useState(() =>
+    nativeAvailable ? canDrawOverlays() : false
   );
   const [vaultStatus, setVaultStatus] = useState(() =>
     nativeAvailable
@@ -148,7 +155,7 @@ export default function App() {
     setExpenses(Array.isArray(expenseItems) ? expenseItems : []);
     setSplits(Array.isArray(splitItems) ? splitItems : []);
 
-    if (validPending.length > 0) {
+    if (validPending.length > 0 && !canDrawOverlays()) {
       setExpenseDraft((current) =>
         current || buildDraftFromNotification(validPending[0])
       );
@@ -160,6 +167,7 @@ export default function App() {
       return;
     }
     setListenerEnabled(isNotificationListenerEnabled());
+    setOverlayEnabled(canDrawOverlays());
     setAllowedPackages(getAllowedPackages());
     setListeningRules(getListeningRules());
     const status = getVaultStatus();
@@ -198,15 +206,22 @@ export default function App() {
 
       if (event.expenseStatus === 'pending') {
         setPendingNotifications((prev) => mergeNotifications(prev, [event]));
-        setExpenseDraft((current) =>
-          current || buildDraftFromNotification(event)
-        );
+        if (!canDrawOverlays()) {
+          setExpenseDraft((current) =>
+            current || buildDraftFromNotification(event)
+          );
+        }
       }
+    });
+
+    const vaultUpdatedSub = addVaultUpdatedListener(() => {
+      syncAllState();
     });
 
     return () => {
       appStateSub.remove();
       notifSub.remove();
+      vaultUpdatedSub.remove();
     };
   }, [nativeAvailable, syncAllState, loadApps]);
 
@@ -443,7 +458,7 @@ export default function App() {
 
   return (
     <View style={styles.container}>
-      <StatusBar style="dark" />
+      <StatusBar style="light" />
 
       <View style={styles.header}>
         <View style={styles.headerTopRow}>
@@ -500,6 +515,15 @@ export default function App() {
           >
             <Text style={styles.permissionBannerText}>
               Notification Access is off. Tap here to grant permission in Android Settings.
+            </Text>
+          </Pressable>
+        ) : nativeAvailable && listenerEnabled && !overlayEnabled ? (
+          <Pressable
+            onPress={openOverlaySettings}
+            style={styles.overlayBanner}
+          >
+            <Text style={styles.overlayBannerText}>
+              Background Auto-Popup is off. Tap here to allow &quot;Display over other apps&quot; so Rs. alerts pop up over any screen.
             </Text>
           </Pressable>
         ) : null}
@@ -623,7 +647,7 @@ const topPadding =
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F3F4F6',
+    backgroundColor: DARK_THEME.bg,
     paddingTop: topPadding,
     paddingHorizontal: 16,
   },
@@ -643,7 +667,7 @@ const styles = StyleSheet.create({
     fontSize: 23,
     fontWeight: '800',
     letterSpacing: -0.4,
-    color: '#111827',
+    color: DARK_THEME.textPrimary,
   },
   statusRow: {
     flexDirection: 'row',
@@ -657,27 +681,27 @@ const styles = StyleSheet.create({
     borderRadius: 4,
   },
   dotActive: {
-    backgroundColor: '#10B981',
+    backgroundColor: DARK_THEME.accent,
   },
   dotIdle: {
-    backgroundColor: '#F59E0B',
+    backgroundColor: DARK_THEME.warning,
   },
   dotOff: {
-    backgroundColor: '#D71920',
+    backgroundColor: DARK_THEME.danger,
   },
   statusLabel: {
     fontSize: 12,
     fontWeight: '600',
-    color: '#4B5563',
+    color: DARK_THEME.textSecondary,
   },
   headerActions: {
     flexDirection: 'row',
     gap: 8,
   },
   iconPill: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: DARK_THEME.surface,
     borderWidth: 1,
-    borderColor: '#D1D5DB',
+    borderColor: DARK_THEME.border,
     paddingHorizontal: 12,
     paddingVertical: 7,
     borderRadius: 999,
@@ -685,24 +709,24 @@ const styles = StyleSheet.create({
   iconPillText: {
     fontSize: 12,
     fontWeight: '700',
-    color: '#111827',
+    color: DARK_THEME.textPrimary,
   },
   lockPill: {
-    backgroundColor: '#111827',
+    backgroundColor: DARK_THEME.accent,
     paddingHorizontal: 12,
     paddingVertical: 7,
     borderRadius: 999,
   },
   lockPillText: {
     fontSize: 12,
-    fontWeight: '700',
-    color: '#FFFFFF',
+    fontWeight: '800',
+    color: DARK_THEME.bg,
   },
   permissionBanner: {
     marginTop: 10,
-    backgroundColor: '#FEF2F2',
+    backgroundColor: DARK_THEME.dangerBg,
     borderWidth: 1,
-    borderColor: '#FECACA',
+    borderColor: DARK_THEME.dangerBorder,
     borderRadius: 12,
     paddingHorizontal: 12,
     paddingVertical: 10,
@@ -710,14 +734,30 @@ const styles = StyleSheet.create({
   permissionBannerText: {
     fontSize: 13,
     fontWeight: '600',
-    color: '#991B1B',
+    color: DARK_THEME.danger,
+  },
+  overlayBanner: {
+    marginTop: 10,
+    backgroundColor: DARK_THEME.warningBg,
+    borderWidth: 1,
+    borderColor: DARK_THEME.warning,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  overlayBannerText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: DARK_THEME.warning,
   },
   mainContent: {
     flex: 1,
   },
   tabBar: {
     flexDirection: 'row',
-    backgroundColor: '#E5E7EB',
+    backgroundColor: DARK_THEME.surface,
+    borderWidth: 1,
+    borderColor: DARK_THEME.border,
     borderRadius: 14,
     padding: 4,
     marginBottom: 12,
@@ -731,34 +771,34 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   tabBtnActive: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: DARK_THEME.surfaceElevated,
   },
   tabText: {
     fontSize: 11,
     fontWeight: '600',
-    color: '#4B5563',
+    color: DARK_THEME.textSecondary,
   },
   tabTextActive: {
-    color: '#111827',
+    color: DARK_THEME.accentBright,
     fontWeight: '700',
   },
   unavailableCard: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: DARK_THEME.surface,
     borderRadius: 18,
     padding: 20,
     borderWidth: 1,
-    borderColor: '#E5E7EB',
+    borderColor: DARK_THEME.border,
     marginTop: 20,
   },
   unavailableTitle: {
     fontSize: 17,
     fontWeight: '700',
-    color: '#111827',
+    color: DARK_THEME.textPrimary,
     marginBottom: 8,
   },
   unavailableBody: {
     fontSize: 14,
     lineHeight: 20,
-    color: '#4B5563',
+    color: DARK_THEME.textSecondary,
   },
 });

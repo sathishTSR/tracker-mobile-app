@@ -8,6 +8,7 @@ import {
   View,
 } from 'react-native';
 import { CATEGORY_COLOR_MAP, formatINR } from '../constants/categories';
+import { DARK_THEME } from '../constants/theme';
 import { formatFullTimestamp, formatTime } from '../utils/formatters';
 
 const PERIOD_OPTIONS = [
@@ -249,7 +250,8 @@ export function ExpensesTab({
                     styles.barFill,
                     {
                       height: `${bar.heightPct}%`,
-                      backgroundColor: bar.amount > 0 ? '#111827' : '#E5E7EB',
+                      backgroundColor:
+                        bar.amount > 0 ? DARK_THEME.accent : DARK_THEME.surfaceElevated,
                     },
                   ]}
                 />
@@ -451,9 +453,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: '#FEF2F2',
+    backgroundColor: DARK_THEME.dangerBg,
     borderWidth: 1,
-    borderColor: '#FECACA',
+    borderColor: DARK_THEME.dangerBorder,
     borderRadius: 12,
     paddingHorizontal: 12,
     paddingVertical: 10,
@@ -469,17 +471,17 @@ const styles = StyleSheet.create({
     width: 8,
     height: 8,
     borderRadius: 4,
-    backgroundColor: '#D71920',
+    backgroundColor: DARK_THEME.danger,
   },
   pendingText: {
     fontSize: 12,
     fontWeight: '700',
-    color: '#991B1B',
+    color: DARK_THEME.danger,
   },
   pendingAction: {
     fontSize: 12,
     fontWeight: '800',
-    color: '#B91C1C',
+    color: DARK_THEME.textPrimary,
   },
   topActionsRow: {
     flexDirection: 'row',
@@ -496,34 +498,40 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderRadius: 999,
-    backgroundColor: '#E5E7EB',
+    backgroundColor: DARK_THEME.surface,
+    borderWidth: 1,
+    borderColor: DARK_THEME.border,
   },
   chipActive: {
-    backgroundColor: '#111827',
+    backgroundColor: DARK_THEME.accent,
+    borderColor: DARK_THEME.accent,
   },
   chipText: {
     fontSize: 12,
     fontWeight: '600',
-    color: '#374151',
+    color: DARK_THEME.textSecondary,
   },
   chipTextActive: {
-    color: '#FFFFFF',
+    color: DARK_THEME.bg,
+    fontWeight: '800',
   },
   addBtn: {
-    backgroundColor: '#D71920',
+    backgroundColor: DARK_THEME.accent,
     paddingHorizontal: 12,
     paddingVertical: 7,
     borderRadius: 999,
   },
   addBtnText: {
-    color: '#FFFFFF',
+    color: DARK_THEME.bg,
     fontSize: 12,
-    fontWeight: '700',
+    fontWeight: '800',
   },
   heroCard: {
-    backgroundColor: '#111827',
+    backgroundColor: DARK_THEME.surface,
     borderRadius: 18,
     padding: 18,
+    borderWidth: 1,
+    borderColor: DARK_THEME.border,
     marginBottom: 10,
   },
   heroHeader: {
@@ -536,32 +544,32 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '700',
     letterSpacing: 1.1,
-    color: '#9CA3AF',
+    color: DARK_THEME.textSecondary,
   },
   heroCount: {
     fontSize: 12,
     fontWeight: '600',
-    color: '#9CA3AF',
+    color: DARK_THEME.textSecondary,
   },
   heroAmount: {
     fontSize: 32,
     fontWeight: '800',
-    color: '#FFFFFF',
+    color: DARK_THEME.textPrimary,
     marginBottom: 12,
   },
   splitBarTrack: {
     height: 8,
     borderRadius: 999,
-    backgroundColor: '#374151',
+    backgroundColor: DARK_THEME.surfaceElevated,
     flexDirection: 'row',
     overflow: 'hidden',
     marginBottom: 10,
   },
   splitBarPersonal: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: '#E2E8F0',
   },
   splitBarSplit: {
-    backgroundColor: '#10B981',
+    backgroundColor: DARK_THEME.accent,
   },
   heroMetaRow: {
     flexDirection: 'row',
@@ -581,7 +589,7 @@ const styles = StyleSheet.create({
   },
   legendText: {
     fontSize: 12,
-    color: '#E5E7EB',
+    color: DARK_THEME.textSecondary,
     fontWeight: '600',
   },
   splitFilterRow: {
@@ -593,35 +601,35 @@ const styles = StyleSheet.create({
     flex: 1,
     paddingVertical: 7,
     borderRadius: 10,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: DARK_THEME.surface,
     borderWidth: 1,
-    borderColor: '#E5E7EB',
+    borderColor: DARK_THEME.border,
     alignItems: 'center',
   },
   filterPillActive: {
-    backgroundColor: '#111827',
-    borderColor: '#111827',
+    backgroundColor: DARK_THEME.surfaceElevated,
+    borderColor: DARK_THEME.accent,
   },
   filterPillText: {
     fontSize: 12,
     fontWeight: '600',
-    color: '#374151',
+    color: DARK_THEME.textSecondary,
   },
   filterPillTextActive: {
-    color: '#FFFFFF',
+    color: DARK_THEME.accentBright,
   },
   chartCard: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: DARK_THEME.surface,
     borderRadius: 16,
     padding: 14,
     borderWidth: 1,
-    borderColor: '#E5E7EB',
+    borderColor: DARK_THEME.border,
     marginBottom: 10,
   },
   chartTitle: {
     fontSize: 13,
     fontWeight: '700',
-    color: '#111827',
+    color: DARK_THEME.textPrimary,
     marginBottom: 12,
   },
   barChartRow: {
@@ -638,7 +646,7 @@ const styles = StyleSheet.create({
   },
   barValue: {
     fontSize: 9,
-    color: '#6B7280',
+    color: DARK_THEME.textSecondary,
     marginBottom: 4,
     height: 12,
   },
@@ -646,7 +654,7 @@ const styles = StyleSheet.create({
     flex: 1,
     width: '65%',
     justifyContent: 'flex-end',
-    backgroundColor: '#F3F4F6',
+    backgroundColor: DARK_THEME.surfaceAlt,
     borderRadius: 6,
     overflow: 'hidden',
   },
@@ -657,12 +665,12 @@ const styles = StyleSheet.create({
   barDay: {
     fontSize: 11,
     fontWeight: '600',
-    color: '#4B5563',
+    color: DARK_THEME.textSecondary,
     marginTop: 5,
   },
   emptyChartText: {
     fontSize: 13,
-    color: '#6B7280',
+    color: DARK_THEME.textMuted,
   },
   catList: {
     gap: 10,
@@ -688,16 +696,16 @@ const styles = StyleSheet.create({
   catName: {
     fontSize: 13,
     fontWeight: '600',
-    color: '#111827',
+    color: DARK_THEME.textPrimary,
   },
   catAmount: {
     fontSize: 12,
     fontWeight: '700',
-    color: '#374151',
+    color: DARK_THEME.textSecondary,
   },
   catBarBg: {
     height: 7,
-    backgroundColor: '#F3F4F6',
+    backgroundColor: DARK_THEME.surfaceAlt,
     borderRadius: 999,
     overflow: 'hidden',
   },
@@ -708,29 +716,29 @@ const styles = StyleSheet.create({
   listHeading: {
     fontSize: 13,
     fontWeight: '700',
-    color: '#4B5563',
+    color: DARK_THEME.textSecondary,
     marginTop: 4,
     marginBottom: 8,
   },
   emptyCard: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: DARK_THEME.surface,
     borderRadius: 16,
     padding: 18,
     borderWidth: 1,
-    borderColor: '#E5E7EB',
+    borderColor: DARK_THEME.border,
   },
   emptyText: {
     fontSize: 13,
     lineHeight: 19,
-    color: '#6B7280',
+    color: DARK_THEME.textSecondary,
     textAlign: 'center',
   },
   expenseCard: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: DARK_THEME.surface,
     borderRadius: 14,
     padding: 13,
     borderWidth: 1,
-    borderColor: '#E5E7EB',
+    borderColor: DARK_THEME.border,
     marginBottom: 8,
   },
   expenseTopRow: {
@@ -758,7 +766,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   subBadge: {
-    backgroundColor: '#F3F4F6',
+    backgroundColor: DARK_THEME.surfaceElevated,
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: 999,
@@ -766,10 +774,10 @@ const styles = StyleSheet.create({
   subBadgeText: {
     fontSize: 11,
     fontWeight: '600',
-    color: '#374151',
+    color: DARK_THEME.textSecondary,
   },
   splitBadge: {
-    backgroundColor: '#D1FAE5',
+    backgroundColor: DARK_THEME.accentSoft,
     paddingHorizontal: 7,
     paddingVertical: 3,
     borderRadius: 999,
@@ -777,12 +785,12 @@ const styles = StyleSheet.create({
   splitBadgeText: {
     fontSize: 10,
     fontWeight: '800',
-    color: '#065F46',
+    color: DARK_THEME.accentSoftText,
   },
   expenseAmount: {
     fontSize: 16,
     fontWeight: '800',
-    color: '#111827',
+    color: DARK_THEME.textPrimary,
   },
   expenseBottomRow: {
     flexDirection: 'row',
@@ -793,22 +801,24 @@ const styles = StyleSheet.create({
   expenseSubline: {
     flex: 1,
     fontSize: 12,
-    color: '#6B7280',
+    color: DARK_THEME.textSecondary,
   },
   expenseTime: {
     fontSize: 11,
-    color: '#9CA3AF',
+    color: DARK_THEME.textMuted,
     fontVariant: ['tabular-nums'],
   },
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.45)',
+    backgroundColor: DARK_THEME.overlay,
     justifyContent: 'flex-end',
   },
   modalCard: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: DARK_THEME.surface,
     borderTopLeftRadius: 22,
     borderTopRightRadius: 22,
+    borderTopWidth: 1,
+    borderColor: DARK_THEME.border,
     padding: 20,
     maxHeight: '85%',
   },
@@ -821,11 +831,11 @@ const styles = StyleSheet.create({
   modalTitle: {
     fontSize: 16,
     fontWeight: '700',
-    color: '#111827',
+    color: DARK_THEME.textPrimary,
     flex: 1,
   },
   modalCloseBtn: {
-    backgroundColor: '#F3F4F6',
+    backgroundColor: DARK_THEME.surfaceElevated,
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 999,
@@ -833,27 +843,29 @@ const styles = StyleSheet.create({
   modalCloseText: {
     fontSize: 12,
     fontWeight: '600',
-    color: '#374151',
+    color: DARK_THEME.textSecondary,
   },
   modalAmount: {
     fontSize: 28,
     fontWeight: '800',
-    color: '#111827',
+    color: DARK_THEME.textPrimary,
     marginBottom: 4,
   },
   modalMeta: {
     fontSize: 12,
-    color: '#6B7280',
+    color: DARK_THEME.textSecondary,
     marginBottom: 12,
   },
   modalDetail: {
     fontSize: 14,
-    color: '#1F2937',
+    color: DARK_THEME.textPrimary,
     marginBottom: 6,
   },
   cryptoBox: {
-    backgroundColor: '#111827',
+    backgroundColor: DARK_THEME.bg,
     borderRadius: 12,
+    borderWidth: 1,
+    borderColor: DARK_THEME.border,
     padding: 14,
     marginTop: 10,
     marginBottom: 14,
@@ -862,23 +874,25 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '700',
     letterSpacing: 1,
-    color: '#34D399',
+    color: DARK_THEME.accentBright,
     marginBottom: 8,
   },
   cryptoLine: {
     fontSize: 11,
     lineHeight: 17,
-    color: '#E5E7EB',
+    color: DARK_THEME.textSecondary,
     fontFamily: 'monospace',
   },
   deleteBtn: {
-    backgroundColor: '#FEE2E2',
+    backgroundColor: DARK_THEME.dangerBg,
+    borderWidth: 1,
+    borderColor: DARK_THEME.dangerBorder,
     borderRadius: 12,
     paddingVertical: 12,
     alignItems: 'center',
   },
   deleteBtnText: {
-    color: '#B91C1C',
+    color: DARK_THEME.danger,
     fontSize: 14,
     fontWeight: '700',
   },

@@ -8,6 +8,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { DARK_THEME } from '../constants/theme';
 
 export function VaultScreen({
   configured,
@@ -102,7 +103,7 @@ export function VaultScreen({
                 if (error) setError('');
               }}
               placeholder="Minimum 4 characters"
-              placeholderTextColor="#9CA3AF"
+              placeholderTextColor={DARK_THEME.textMuted}
               secureTextEntry={!showSecret}
               autoCapitalize="none"
               autoCorrect={false}
@@ -128,7 +129,7 @@ export function VaultScreen({
                 if (error) setError('');
               }}
               placeholder="Re-enter PIN or passphrase"
-              placeholderTextColor="#9CA3AF"
+              placeholderTextColor={DARK_THEME.textMuted}
               secureTextEntry={!showSecret}
               autoCapitalize="none"
               autoCorrect={false}
@@ -175,11 +176,11 @@ const styles = StyleSheet.create({
     paddingVertical: 16,
   },
   card: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: DARK_THEME.surface,
     borderRadius: 20,
     padding: 22,
     borderWidth: 1,
-    borderColor: '#E5E7EB',
+    borderColor: DARK_THEME.border,
   },
   dotRow: {
     flexDirection: 'row',
@@ -191,24 +192,24 @@ const styles = StyleSheet.create({
     width: 8,
     height: 8,
     borderRadius: 4,
-    backgroundColor: '#D71920',
+    backgroundColor: DARK_THEME.accent,
   },
   eyebrow: {
     fontSize: 11,
     fontWeight: '700',
     letterSpacing: 1.2,
-    color: '#6B7280',
+    color: DARK_THEME.accentBright,
   },
   title: {
     fontSize: 22,
     fontWeight: '700',
-    color: '#111827',
+    color: DARK_THEME.textPrimary,
     marginBottom: 8,
   },
   subtitle: {
     fontSize: 14,
     lineHeight: 20,
-    color: '#4B5563',
+    color: DARK_THEME.textSecondary,
     marginBottom: 20,
   },
   inputGroup: {
@@ -217,15 +218,15 @@ const styles = StyleSheet.create({
   label: {
     fontSize: 12,
     fontWeight: '600',
-    color: '#374151',
+    color: DARK_THEME.textSecondary,
     marginBottom: 6,
   },
   inputRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#F9FAFB',
+    backgroundColor: DARK_THEME.surfaceAlt,
     borderWidth: 1,
-    borderColor: '#D1D5DB',
+    borderColor: DARK_THEME.border,
     borderRadius: 12,
   },
   input: {
@@ -233,13 +234,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 12,
     fontSize: 15,
-    color: '#111827',
+    color: DARK_THEME.textPrimary,
   },
   standaloneInput: {
     flex: 0,
-    backgroundColor: '#F9FAFB',
+    backgroundColor: DARK_THEME.surfaceAlt,
     borderWidth: 1,
-    borderColor: '#D1D5DB',
+    borderColor: DARK_THEME.border,
     borderRadius: 12,
   },
   toggleBtn: {
@@ -249,25 +250,25 @@ const styles = StyleSheet.create({
   toggleText: {
     fontSize: 13,
     fontWeight: '600',
-    color: '#4B5563',
+    color: DARK_THEME.textSecondary,
   },
   errorText: {
-    color: '#DC2626',
+    color: DARK_THEME.danger,
     fontSize: 13,
     fontWeight: '500',
     marginBottom: 12,
   },
   primaryBtn: {
-    backgroundColor: '#111827',
+    backgroundColor: DARK_THEME.accent,
     borderRadius: 12,
     paddingVertical: 14,
     alignItems: 'center',
     marginTop: 4,
   },
   primaryBtnText: {
-    color: '#FFFFFF',
+    color: DARK_THEME.bg,
     fontSize: 15,
-    fontWeight: '700',
+    fontWeight: '800',
   },
   btnDisabled: {
     opacity: 0.6,
@@ -282,7 +283,7 @@ const styles = StyleSheet.create({
   },
   resetBtnText: {
     fontSize: 13,
-    color: '#DC2626',
+    color: DARK_THEME.danger,
     fontWeight: '600',
   },
 });
