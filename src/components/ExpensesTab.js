@@ -1,11 +1,13 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
   Easing,
+  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import {
@@ -15,11 +17,12 @@ import {
   formatINR,
 } from '../constants/categories';
 import { CHART_PALETTE, PASTEL_THEME } from '../constants/theme';
-import { triggerLayoutEase } from '../utils/animations';
-import { formatFullTimestamp, formatTime } from '../utils/formatters';
+import { formatDayLabel, formatFullTimestamp, formatTime } from '../utils/formatters';
 import { CloseButton } from './CloseButton';
 import { DonutChart } from './DonutChart';
+import { CalendarIcon, ChevronIcon } from './Icons';
 import { SmoothBottomSheetModal } from './SmoothBottomSheetModal';
+import { ThemedConfirmModal } from './ThemedConfirmModal';
 
 const PERIOD_OPTIONS = [
   { key: 'today', label: 'Today' },
@@ -28,49 +31,308 @@ const PERIOD_OPTIONS = [
   { key: 'all', label: 'All' },
 ];
 
-const SPLIT_FILTERS = [
-  { key: 'all', label: 'All' },
-  { key: 'personal', label: 'Personal' },
-  { key: 'split', label: 'Split' },
-];
+const DAY_MS = 24 * 60 * 60 * 1000;
 
-function AnimatedVerticalBar({ heightPct, color }) {
-  const [anim] = useState(() => new Animated.Value(0));
-
-  useEffect(() => {
-    Animated.timing(anim, {
-      toValue: heightPct,
-      duration: 460,
-      easing: Easing.bezier(0.22, 1, 0.36, 1),
-      useNativeDriver: false,
-    }).start();
-  }, [heightPct, anim]);
-
-  return (
-    <Animated.View
-      style={[
-        styles.barFill,
-        {
-          height: anim.interpolate({
-            inputRange: [0, 100],
-            outputRange: ['0%', '100%'],
-          }),
-          backgroundColor: color,
-        },
-      ]}
-    />
+function getCurrentWeekMonday(now = new Date()) {
+  const dayOfWeek = now.getDay();
+  const diffFromMonday = dayOfWeek === 0 ? 6 : dayOfWeek - 1;
+  return new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate() - diffFromMonday
   );
 }
 
-export function ExpensesTab({ expenses, onDeleteExpense }) {
-  const [period, setPeriod] = useState('30d');
-  const [splitFilter, setSplitFilter] = useState('all');
-  const [inspectedExpense, setInspectedExpense] = useState(null);
-  const [cachedExpense, setCachedExpense] = useState(null);
-  if (inspectedExpense && inspectedExpense !== cachedExpense) {
-    setCachedExpense(inspectedExpense);
+function buildWeekRange(currentMonday, offset) {
+  const startDate = new Date(
+    currentMonday.getFullYear(),
+    currentMonday.getMonth(),
+    currentMonday.getDate() - offset * 7
+  );
+  const endDateInclusive = new Date(
+    startDate.getFullYear(),
+    startDate.getMonth(),
+    startDate.getDate() + 6
+  );
+  const endDateExclusive = new Date(
+    startDate.getFullYear(),
+    startDate.getMonth(),
+    startDate.getDate() + 7
+  );
+
+  const startStr = startDate.toLocaleDateString([], {
+    month: 'short',
+    day: 'numeric',
+  });
+  const endStr = endDateInclusive.toLocaleDateString([], {
+    month: 'short',
+    day: 'numeric',
+  });
+  const rangeLabel = `${startStr} – ${endStr}`;
+
+  let title = rangeLabel;
+  let subtitle = `${offset} weeks ago`;
+  if (offset === 0) {
+    title = 'This Week';
+    subtitle = rangeLabel;
+  } else if (offset === 1) {
+    title = 'Last Week';
+    subtitle = rangeLabel;
   }
-  const modalExpense = inspectedExpense || cachedExpense;
+
+  return {
+    offset,
+    startDate,
+    start: startDate.getTime(),
+    end: endDateExclusive.getTime(),
+    rangeLabel,
+    title,
+    subtitle,
+  };
+}
+
+function getExpenseCategories(item) {
+  if (Array.isArray(item?.categories) && item.categories.length > 0) {
+    return item.categories.map((c) => String(c).trim()).filter(Boolean);
+  }
+  if (typeof item?.category === 'string' && item.category.trim()) {
+    const parsed = item.category
+      .split(',')
+      .map((c) => c.trim())
+      .filter(Boolean);
+    if (parsed.length > 0) {
+      return parsed;
+    }
+  }
+  return ['Other'];
+}
+
+function AnimatedVerticalBar({ heightPct, color }) {
+  const [trackHeight, setTrackHeight] = useState(0);
+  const [anim] = useState(() => new Animated.Value(0));
+
+  useEffect(() => {
+    if (trackHeight <= 0) {
+      return;
+    }
+    anim.setValue(0);
+    Animated.timing(anim, {
+      toValue: 1,
+      duration: 340,
+      easing: Easing.bezier(0.16, 1, 0.3, 1),
+      useNativeDriver: true,
+    }).start();
+  }, [heightPct, trackHeight, anim]);
+
+  const barPixelHeight =
+    (trackHeight * Math.max(0, Math.min(100, heightPct))) / 100;
+
+  return (
+    <View
+      style={styles.barTrackInner}
+      onLayout={(e) => {
+        const nextH = e.nativeEvent.layout.height;
+        if (nextH > 0 && Math.abs(nextH - trackHeight) > 0.5) {
+          setTrackHeight(nextH);
+        }
+      }}
+    >
+      {trackHeight > 0 ? (
+        <Animated.View
+          renderToHardwareTextureAndroid
+          style={[
+            styles.barFill,
+            {
+              height: barPixelHeight,
+              backgroundColor: color,
+              transform: [
+                {
+                  translateY: anim.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: [barPixelHeight, 0],
+                  }),
+                },
+              ],
+            },
+          ]}
+        />
+      ) : null}
+    </View>
+  );
+}
+
+export function ExpensesTab({ expenses, onEditExpense, onDeleteExpense }) {
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  const [period, setPeriod] = useState('7d');
+  const [selectedWeekOffset, setSelectedWeekOffset] = useState(0);
+  const [weekReloadKey, setWeekReloadKey] = useState(0);
+  const [weekDropdownOpen, setWeekDropdownOpen] = useState(false);
+  const [weekDropdownRect, setWeekDropdownRect] = useState({
+    x: 16,
+    y: 120,
+    width: 140,
+    height: 32,
+  });
+  const [selectedDayKey, setSelectedDayKey] = useState(null);
+  const [expenseModal, setExpenseModal] = useState({
+    visible: false,
+    expense: null,
+  });
+  const [pendingDeleteId, setPendingDeleteId] = useState(null);
+  const [contentFadeAnim] = useState(() => new Animated.Value(1));
+  const [dropdownAnim] = useState(() => new Animated.Value(0));
+
+  const modalExpense = expenseModal.expense;
+
+  const weekTabRef = useRef(null);
+  const weekCalendarRef = useRef(null);
+  const scrollRef = useRef(null);
+  const scrollYRef = useRef(0);
+  const trendCardYRef = useRef(null);
+  const dropdownSourceRef = useRef('tab');
+  const contentSizeReadyRef = useRef(false);
+  const pendingScrollRestoreRef = useRef(null);
+  const dropdownAnimStartedRef = useRef(false);
+
+  const tryRestoreScroll = useCallback(() => {
+    const pending = pendingScrollRestoreRef.current;
+    if (!pending || !contentSizeReadyRef.current || !scrollRef.current) {
+      return;
+    }
+    if (pending.anchorToTrend && trendCardYRef.current == null) {
+      return;
+    }
+    let targetY = pending.scrollY;
+    if (
+      pending.anchorToTrend &&
+      pending.oldTrendY != null &&
+      trendCardYRef.current != null
+    ) {
+      const delta = trendCardYRef.current - pending.oldTrendY;
+      targetY = Math.max(0, pending.scrollY + delta);
+    }
+    pendingScrollRestoreRef.current = null;
+    requestAnimationFrame(() => {
+      scrollRef.current?.scrollTo({ y: targetY, animated: false });
+    });
+  }, []);
+
+  useEffect(() => {
+    contentFadeAnim.setValue(0.25);
+    Animated.timing(contentFadeAnim, {
+      toValue: 1,
+      duration: 220,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start();
+  }, [period, selectedWeekOffset, weekReloadKey, contentFadeAnim]);
+
+  const startDropdownAnimation = useCallback(() => {
+    if (dropdownAnimStartedRef.current) {
+      return;
+    }
+    dropdownAnimStartedRef.current = true;
+    dropdownAnim.stopAnimation();
+    dropdownAnim.setValue(0);
+    Animated.timing(dropdownAnim, {
+      toValue: 1,
+      duration: 180,
+      easing: Easing.bezier(0.16, 1, 0.3, 1),
+      useNativeDriver: false,
+    }).start();
+  }, [dropdownAnim]);
+
+  useEffect(() => {
+    if (weekDropdownOpen) {
+      dropdownAnimStartedRef.current = false;
+      dropdownAnim.setValue(0);
+      const timer = setTimeout(startDropdownAnimation, 32);
+      return () => clearTimeout(timer);
+    }
+    dropdownAnimStartedRef.current = false;
+    return undefined;
+  }, [weekDropdownOpen, dropdownAnim, startDropdownAnimation]);
+
+  const weekOptions = useMemo(() => {
+    const now = new Date();
+    const currentMonday = getCurrentWeekMonday(now);
+    const currentMondayMs = currentMonday.getTime();
+    let oldestTs = currentMondayMs;
+
+    for (const item of expenses) {
+      const ts = item.spentAt || 0;
+      if (ts > 0 && ts < oldestTs) {
+        oldestTs = ts;
+      }
+    }
+
+    const weeksFromOldest = Math.ceil(
+      Math.max(0, currentMondayMs - oldestTs) / (7 * DAY_MS)
+    );
+    const totalWeeks = Math.min(52, Math.max(8, weeksFromOldest + 1));
+    const options = [];
+
+    for (let offset = 0; offset < totalWeeks; offset += 1) {
+      const range = buildWeekRange(currentMonday, offset);
+      let total = 0;
+      let count = 0;
+      for (const item of expenses) {
+        const ts = item.spentAt || 0;
+        if (ts >= range.start && ts < range.end) {
+          total += Number(item.amount) || 0;
+          count += 1;
+        }
+      }
+      options.push({ ...range, total, count });
+    }
+
+    return options;
+  }, [expenses]);
+
+  const activeWeekOffset = period === '7d' ? selectedWeekOffset : 0;
+  const activeWeek = useMemo(
+    () =>
+      weekOptions.find((w) => w.offset === activeWeekOffset) ||
+      weekOptions[0] ||
+      buildWeekRange(getCurrentWeekMonday(), 0),
+    [weekOptions, activeWeekOffset]
+  );
+
+  const openWeekDropdownFromRef = (triggerRef, source = 'tab') => {
+    dropdownSourceRef.current = source;
+    if (weekDropdownOpen) {
+      setWeekDropdownOpen(false);
+      return;
+    }
+    if (typeof triggerRef?.current?.measureInWindow === 'function') {
+      triggerRef.current.measureInWindow((x, y, width, height) => {
+        setWeekDropdownRect({
+          x,
+          y,
+          width: width > 0 ? width : 140,
+          height: height > 0 ? height : 32,
+        });
+        setWeekDropdownOpen(true);
+      });
+    } else {
+      setWeekDropdownOpen(true);
+    }
+  };
+
+  const handleSelectWeek = (offset) => {
+    pendingScrollRestoreRef.current = {
+      scrollY: scrollYRef.current,
+      oldTrendY: trendCardYRef.current,
+      anchorToTrend:
+        dropdownSourceRef.current === 'calendar' || scrollYRef.current > 100,
+    };
+    contentSizeReadyRef.current = false;
+    trendCardYRef.current = null;
+    setSelectedWeekOffset(offset);
+    setSelectedDayKey(null);
+    setWeekReloadKey((n) => n + 1);
+    setWeekDropdownOpen(false);
+  };
 
   const periodExpenses = useMemo(() => {
     const now = new Date();
@@ -86,26 +348,14 @@ export function ExpensesTab({ expenses, onDeleteExpense }) {
         return ts >= startOfToday;
       }
       if (period === '7d') {
-        return ts >= startOfToday - 6 * 24 * 60 * 60 * 1000;
+        return ts >= activeWeek.start && ts < activeWeek.end;
       }
       if (period === '30d') {
-        return ts >= startOfToday - 29 * 24 * 60 * 60 * 1000;
+        return ts >= startOfToday - 29 * DAY_MS;
       }
       return true;
     });
-  }, [expenses, period]);
-
-  const filteredExpenses = useMemo(() => {
-    return periodExpenses.filter((item) => {
-      if (splitFilter === 'personal') {
-        return !item.isSplit;
-      }
-      if (splitFilter === 'split') {
-        return Boolean(item.isSplit);
-      }
-      return true;
-    });
-  }, [periodExpenses, splitFilter]);
+  }, [expenses, period, activeWeek]);
 
   const totals = useMemo(() => {
     let total = 0;
@@ -127,6 +377,83 @@ export function ExpensesTab({ expenses, onDeleteExpense }) {
     return { total, personal, split, personalPct, splitPct };
   }, [periodExpenses]);
 
+  const dailyBars = useMemo(() => {
+    const now = new Date();
+    const mondayDate = activeWeek.startDate;
+    const todayKey = `${now.getFullYear()}-${now.getMonth() + 1}-${now.getDate()}`;
+
+    const days = [];
+    for (let i = 0; i < 7; i += 1) {
+      const startDate = new Date(
+        mondayDate.getFullYear(),
+        mondayDate.getMonth(),
+        mondayDate.getDate() + i
+      );
+      const endDate = new Date(
+        mondayDate.getFullYear(),
+        mondayDate.getMonth(),
+        mondayDate.getDate() + i + 1
+      );
+      const start = startDate.getTime();
+      const end = endDate.getTime();
+      const key = `${startDate.getFullYear()}-${startDate.getMonth() + 1}-${startDate.getDate()}`;
+      const sum = expenses
+        .filter((e) => (e.spentAt || 0) >= start && (e.spentAt || 0) < end)
+        .reduce((acc, e) => acc + (Number(e.amount) || 0), 0);
+      days.push({
+        key,
+        start,
+        end,
+        label: startDate.toLocaleDateString([], { weekday: 'short' }).slice(0, 2),
+        shortDate: startDate.toLocaleDateString([], {
+          month: 'short',
+          day: 'numeric',
+        }),
+        fullLabel: startDate.toLocaleDateString([], {
+          weekday: 'short',
+          month: 'short',
+          day: 'numeric',
+        }),
+        amount: sum,
+        isToday: key === todayKey,
+      });
+    }
+    const max = Math.max(...days.map((d) => d.amount), 1);
+    return days.map((d) => {
+      const isSelected = selectedDayKey === d.key;
+      let color = PASTEL_THEME.surfaceAlt;
+      if (d.amount > 0) {
+        color = isSelected || d.isToday ? PASTEL_THEME.ink : PASTEL_THEME.butter;
+      } else if (isSelected) {
+        color = PASTEL_THEME.borderStrong;
+      }
+
+      return {
+        ...d,
+        color,
+        heightPct:
+          d.amount > 0
+            ? Math.max(12, Math.round((d.amount / max) * 100))
+            : 4,
+      };
+    });
+  }, [expenses, activeWeek, selectedDayKey]);
+
+  const selectedDayBar = useMemo(
+    () => dailyBars.find((bar) => bar.key === selectedDayKey) || null,
+    [dailyBars, selectedDayKey]
+  );
+
+  const filteredExpenses = useMemo(() => {
+    if (selectedDayBar) {
+      return expenses.filter((item) => {
+        const ts = item.spentAt || 0;
+        return ts >= selectedDayBar.start && ts < selectedDayBar.end;
+      });
+    }
+    return periodExpenses;
+  }, [expenses, periodExpenses, selectedDayBar]);
+
   const filteredTotal = useMemo(
     () =>
       filteredExpenses.reduce(
@@ -143,90 +470,112 @@ export function ExpensesTab({ expenses, onDeleteExpense }) {
     for (const item of filteredExpenses) {
       const amt = Number(item.amount) || 0;
       total += amt;
-      const key = item.category || 'Other';
-      map.set(key, (map.get(key) || 0) + amt);
+      const cats = getExpenseCategories(item);
+      const share = amt / cats.length;
+      for (const key of cats) {
+        map.set(key, (map.get(key) || 0) + share);
+      }
     }
 
     return Array.from(map.entries())
+      .sort((a, b) => b[1] - a[1])
       .map(([name, amount], index) => ({
         name,
         amount,
         pct: total > 0 ? Math.round((amount / total) * 100) : 0,
         color:
-          CHART_PALETTE[index % CHART_PALETTE.length] ||
           CATEGORY_COLOR_MAP[name] ||
+          CHART_PALETTE[index % CHART_PALETTE.length] ||
           PASTEL_THEME.mint,
-      }))
-      .sort((a, b) => b.amount - a.amount);
+      }));
   }, [filteredExpenses]);
 
-  const dailyBars = useMemo(() => {
-    const now = new Date();
-    const days = [];
-    for (let i = 6; i >= 0; i -= 1) {
-      const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
-      const start = d.getTime();
-      const end = start + 24 * 60 * 60 * 1000;
-      const sum = filteredExpenses
-        .filter((e) => (e.spentAt || 0) >= start && (e.spentAt || 0) < end)
-        .reduce((acc, e) => acc + (Number(e.amount) || 0), 0);
-      days.push({
-        key: `${d.getMonth()}-${d.getDate()}`,
-        label: d.toLocaleDateString([], { weekday: 'short' }).slice(0, 2),
-        amount: sum,
-      });
-    }
-    const max = Math.max(...days.map((d) => d.amount), 1);
-    return days.map((d, idx) => ({
-      ...d,
-      color:
-        d.amount > 0
-          ? idx === 6
-            ? PASTEL_THEME.ink
-            : PASTEL_THEME.butter
-          : PASTEL_THEME.surfaceAlt,
-      heightPct: Math.max(
-        d.amount > 0 ? 12 : 4,
-        Math.round((d.amount / max) * 100)
-      ),
-    }));
-  }, [filteredExpenses]);
+  const dropdownPanelWidth = Math.min(264, windowWidth - 28);
+  const dropdownPanelLeft = Math.max(
+    14,
+    Math.min(weekDropdownRect.x, windowWidth - dropdownPanelWidth - 14)
+  );
+  const dropdownPanelTop = weekDropdownRect.y + weekDropdownRect.height + 6;
+  const dropdownPanelMaxHeight = Math.max(
+    150,
+    Math.min(300, windowHeight - dropdownPanelTop - 24)
+  );
 
   return (
     <ScrollView
+      ref={scrollRef}
       style={styles.container}
       contentContainerStyle={styles.scrollContent}
       showsVerticalScrollIndicator={false}
+      stickyHeaderIndices={[3]}
+      onScroll={(e) => {
+        scrollYRef.current = e.nativeEvent.contentOffset.y;
+      }}
+      scrollEventThrottle={16}
+      onContentSizeChange={() => {
+        contentSizeReadyRef.current = true;
+        tryRestoreScroll();
+      }}
     >
-      {/* Underlined Period Selector (reference style) */}
+      {/* 0: Underlined Period Selector */}
       <View style={styles.periodRow}>
         {PERIOD_OPTIONS.map((opt) => {
           const active = period === opt.key;
+          const isWeekTab = opt.key === '7d';
           return (
             <Pressable
               key={opt.key}
+              ref={isWeekTab ? weekTabRef : undefined}
               onPress={() => {
-                triggerLayoutEase();
+                if (isWeekTab && period === '7d') {
+                  openWeekDropdownFromRef(weekTabRef, 'tab');
+                  return;
+                }
+                pendingScrollRestoreRef.current = null;
+                setWeekDropdownOpen(false);
+                setSelectedDayKey(null);
+                if (isWeekTab) {
+                  setSelectedWeekOffset(0);
+                }
                 setPeriod(opt.key);
               }}
               style={styles.periodTab}
             >
-              <Text
-                style={[styles.periodText, active && styles.periodTextActive]}
-              >
-                {opt.label}
-              </Text>
+              <View style={styles.periodLabelRow}>
+                <Text
+                  style={[styles.periodText, active && styles.periodTextActive]}
+                >
+                  {opt.label}
+                </Text>
+                {isWeekTab && active ? (
+                  <ChevronIcon
+                    color={PASTEL_THEME.textPrimary}
+                    size={12}
+                    direction={weekDropdownOpen ? 'up' : 'down'}
+                  />
+                ) : null}
+              </View>
               {active ? <View style={styles.periodUnderline} /> : null}
             </Pressable>
           );
         })}
       </View>
 
-      {/* Mint Card Hero (reference card style) */}
-      <View style={styles.mintHeroCard}>
+      {/* 1: Mint Card Hero */}
+      <View>
+        <Animated.View
+          key={`hero-${period}-${activeWeekOffset}-${weekReloadKey}`}
+          renderToHardwareTextureAndroid
+          style={{ opacity: contentFadeAnim }}
+        >
+          <View style={styles.mintHeroCard}>
         <View style={styles.heroCircleDecor} pointerEvents="none" />
         <View style={styles.heroHeader}>
-          <Text style={styles.heroLabel}>Overall Spend</Text>
+          <Text style={styles.heroLabel}>
+            {period === '7d'
+              ? `${activeWeek.offset === 0 ? 'This Week' : activeWeek.title} • ${activeWeek.rangeLabel}`
+              : 'Overall Spend'}
+          </Text>
           <View style={styles.heroCountPill}>
             <Text style={styles.heroCount}>
               {periodExpenses.length}{' '}
@@ -265,36 +614,24 @@ export function ExpensesTab({ expenses, onDeleteExpense }) {
             </Text>
           </View>
         </View>
+          </View>
+        </Animated.View>
       </View>
 
-      {/* Split Filter Pills */}
-      <View style={styles.splitFilterRow}>
-        {SPLIT_FILTERS.map((opt) => {
-          const active = splitFilter === opt.key;
-          return (
-            <Pressable
-              key={opt.key}
-              onPress={() => {
-                triggerLayoutEase();
-                setSplitFilter(opt.key);
-              }}
-              style={[styles.filterPill, active && styles.filterPillActive]}
-            >
-              <Text
-                style={[
-                  styles.filterPillText,
-                  active && styles.filterPillTextActive,
-                ]}
-              >
-                {opt.label}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </View>
-
-      {/* Donut Chart + 2-Column Category Tiles (reference layout) */}
-      <View style={styles.chartCard}>
+      {/* 2: Donut Chart + 2-Column Category Tiles */}
+      <View
+        onLayout={(e) => {
+          trendCardYRef.current =
+            e.nativeEvent.layout.y + e.nativeEvent.layout.height;
+          tryRestoreScroll();
+        }}
+      >
+        <Animated.View
+          key={`breakdown-${period}-${activeWeekOffset}-${weekReloadKey}`}
+          renderToHardwareTextureAndroid
+          style={{ opacity: contentFadeAnim }}
+        >
+          <View style={styles.chartCard}>
         <View style={styles.chartHeaderRow}>
           <Text style={styles.chartTitle}>Spend Breakdown</Text>
           <View style={styles.mediumHighlightPill}>
@@ -309,7 +646,7 @@ export function ExpensesTab({ expenses, onDeleteExpense }) {
           centerValue={
             filteredTotal > 0 ? `-${formatCompactINR(filteredTotal)}` : '₹0'
           }
-          centerLabel={splitFilter === 'all' ? 'total' : splitFilter}
+          centerLabel={selectedDayBar ? selectedDayBar.shortDate : 'total'}
         />
 
         {categoryBreakdown.length === 0 ? (
@@ -344,50 +681,129 @@ export function ExpensesTab({ expenses, onDeleteExpense }) {
             ))}
           </View>
         )}
+          </View>
+        </Animated.View>
       </View>
 
-      {/* 7-Day Spend Trend */}
-      <View style={styles.chartCard}>
-        <Text style={styles.chartTitle}>7-Day Spend Trend</Text>
-        <View style={styles.barChartRow}>
-          {dailyBars.map((bar) => (
-            <View key={bar.key} style={styles.barCol}>
-              <Text style={styles.barValue} numberOfLines={1}>
-                {bar.amount > 0 ? formatCompactINR(bar.amount) : ''}
-              </Text>
-              <View style={styles.barTrack}>
-                <AnimatedVerticalBar
-                  heightPct={bar.heightPct}
-                  color={bar.color}
+      {/* 3: Sticky 7-Day Spend Trend */}
+      <View style={styles.stickyTrendWrapper}>
+        <Animated.View
+          key={`trend-${period}-${activeWeekOffset}-${weekReloadKey}`}
+          renderToHardwareTextureAndroid
+          style={{ opacity: contentFadeAnim }}
+        >
+          <View style={[styles.chartCard, styles.stickyTrendCard]}>
+        <View style={styles.trendHeaderRow}>
+          <Text style={styles.trendTitle}>7-Day Spend Trend</Text>
+          <View style={styles.trendHeaderActions}>
+            {selectedDayBar ? (
+              <Pressable
+                onPress={() => {
+                  setSelectedDayKey(null);
+                }}
+                style={styles.dayFilterClearPill}
+              >
+                <Text style={styles.dayFilterClearText}>
+                  {selectedDayBar.fullLabel} ×
+                </Text>
+              </Pressable>
+            ) : null}
+            {period === '7d' ? (
+              <Pressable
+                ref={weekCalendarRef}
+                onPress={() => openWeekDropdownFromRef(weekCalendarRef, 'calendar')}
+                style={[
+                  styles.weekPickerPill,
+                  weekDropdownOpen && styles.weekPickerPillActive,
+                ]}
+              >
+                <CalendarIcon color={PASTEL_THEME.ink} size={13} />
+                <Text style={styles.weekPickerPillText}>
+                  {activeWeek.rangeLabel}
+                </Text>
+                <ChevronIcon
+                  color={PASTEL_THEME.ink}
+                  size={12}
+                  direction={weekDropdownOpen ? 'up' : 'down'}
                 />
-              </View>
-              <Text style={styles.barDay}>{bar.label}</Text>
-            </View>
-          ))}
+              </Pressable>
+            ) : null}
+          </View>
         </View>
+        <View style={styles.barChartRow}>
+          {dailyBars.map((bar) => {
+            const isSelected = selectedDayBar?.key === bar.key;
+            const isDimmed = Boolean(selectedDayBar) && !isSelected;
+            return (
+              <Pressable
+                key={bar.key}
+                onPress={() => {
+                  setSelectedDayKey((prev) =>
+                    prev === bar.key ? null : bar.key
+                  );
+                }}
+                style={[styles.barCol, isDimmed && styles.barColDimmed]}
+                accessibilityRole="button"
+                accessibilityState={{ selected: isSelected }}
+                accessibilityLabel={`Filter by ${bar.fullLabel}`}
+              >
+                <Text
+                  style={[styles.barValue, isSelected && styles.barValueSelected]}
+                  numberOfLines={1}
+                >
+                  {bar.amount > 0 ? formatCompactINR(bar.amount) : ''}
+                </Text>
+                <View style={styles.barTrack}>
+                  <AnimatedVerticalBar
+                    heightPct={bar.heightPct}
+                    color={bar.color}
+                  />
+                </View>
+                <Text
+                  style={[styles.barDay, isSelected && styles.barDaySelected]}
+                >
+                  {bar.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+            </View>
+          </View>
+        </Animated.View>
       </View>
 
-      <Text style={styles.listHeading}>
-        Transactions ({filteredExpenses.length})
-      </Text>
+      {/* 4: Transactions List */}
+      <View>
+        <Animated.View
+          key={`tx-${period}-${activeWeekOffset}-${weekReloadKey}`}
+          renderToHardwareTextureAndroid
+          style={{ opacity: contentFadeAnim }}
+        >
+          <Text style={styles.listHeading}>Transactions</Text>
 
       {filteredExpenses.length === 0 ? (
         <View style={styles.emptyCard}>
           <Text style={styles.emptyText}>
-            Tap + on the bottom left to add an expense, or enable apps from the top right to track notifications automatically.
+            {selectedDayBar
+              ? `No expenses recorded on ${selectedDayBar.fullLabel}. Tap the highlighted day bar to clear.`
+              : 'Tap + on the top right to add an expense, or enable apps from the bottom left to track notifications automatically.'}
           </Text>
         </View>
       ) : (
         filteredExpenses.map((item) => {
-          const badgeBg =
-            CATEGORY_COLOR_MAP[item.category] || PASTEL_THEME.surfaceAlt;
-          const badgeInk =
-            CATEGORY_INK_MAP[item.category] || PASTEL_THEME.textPrimary;
+          const itemCategories = getExpenseCategories(item);
+          const noteText =
+            typeof item.note === 'string' ? item.note.trim() : '';
+          const typeLabel = item.isSplit ? 'Split' : 'Personal';
+          const timeText =
+            period === 'today' || selectedDayBar
+              ? formatTime(item.spentAt)
+              : `${formatDayLabel(item.spentAt)} • ${formatTime(item.spentAt)}`;
 
           return (
             <Pressable
               key={item.id}
-              onPress={() => setInspectedExpense(item)}
+              onPress={() => setExpenseModal({ visible: true, expense: item })}
               style={({ pressed }) => [
                 styles.expenseCard,
                 pressed && styles.cardPressed,
@@ -395,21 +811,46 @@ export function ExpensesTab({ expenses, onDeleteExpense }) {
             >
               <View style={styles.expenseTopRow}>
                 <View style={styles.expenseTags}>
-                  <View style={[styles.catBadge, { backgroundColor: badgeBg }]}>
-                    <Text style={[styles.catBadgeText, { color: badgeInk }]}>
-                      {item.category}
-                    </Text>
-                  </View>
+                  {itemCategories.map((catName) => {
+                    const badgeBg =
+                      CATEGORY_COLOR_MAP[catName] || PASTEL_THEME.surfaceAlt;
+                    const badgeInk =
+                      CATEGORY_INK_MAP[catName] || PASTEL_THEME.textPrimary;
+                    return (
+                      <View
+                        key={catName}
+                        style={[styles.catBadge, { backgroundColor: badgeBg }]}
+                      >
+                        <Text style={[styles.catBadgeText, { color: badgeInk }]}>
+                          {catName}
+                        </Text>
+                      </View>
+                    );
+                  })}
                   {item.subcategory ? (
                     <View style={styles.subBadge}>
                       <Text style={styles.subBadgeText}>{item.subcategory}</Text>
                     </View>
                   ) : null}
-                  {item.isSplit ? (
-                    <View style={styles.splitBadge}>
-                      <Text style={styles.splitBadgeText}>SPLIT</Text>
-                    </View>
-                  ) : null}
+                  <View
+                    style={[
+                      styles.typeBadge,
+                      item.isSplit
+                        ? styles.typeBadgeSplit
+                        : styles.typeBadgePersonal,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.typeBadgeText,
+                        item.isSplit
+                          ? styles.typeBadgeTextSplit
+                          : styles.typeBadgeTextPersonal,
+                      ]}
+                    >
+                      {typeLabel}
+                    </Text>
+                  </View>
                 </View>
 
                 <Text style={styles.expenseAmount}>
@@ -418,33 +859,126 @@ export function ExpensesTab({ expenses, onDeleteExpense }) {
               </View>
 
               <View style={styles.expenseBottomRow}>
-                <Text style={styles.expenseSubline} numberOfLines={1}>
-                  {[item.merchant, item.note, item.sourceApp]
-                    .filter(Boolean)
-                    .join(' • ') || 'Saved expense'}
-                </Text>
-                <Text style={styles.expenseTime}>{formatTime(item.spentAt)}</Text>
+                {noteText ? (
+                  <Text style={styles.expenseNote} numberOfLines={2}>
+                    {noteText}
+                  </Text>
+                ) : (
+                  <View />
+                )}
+                <Text style={styles.expenseTime}>{timeText}</Text>
               </View>
             </Pressable>
           );
         })
       )}
+        </Animated.View>
+      </View>
+
+      <Modal
+        visible={weekDropdownOpen}
+        transparent
+        animationType="none"
+        statusBarTranslucent
+        navigationBarTranslucent
+        onShow={startDropdownAnimation}
+        onRequestClose={() => setWeekDropdownOpen(false)}
+      >
+        <Pressable
+          style={styles.dropdownBackdrop}
+          onPress={() => setWeekDropdownOpen(false)}
+          accessibilityLabel="Close week selector"
+        >
+          <Animated.View
+            onStartShouldSetResponder={() => true}
+            renderToHardwareTextureAndroid
+            style={[
+              styles.weekDropdownPanel,
+              {
+                top: dropdownPanelTop,
+                left: dropdownPanelLeft,
+                width: dropdownPanelWidth,
+                maxHeight: dropdownPanelMaxHeight,
+                opacity: dropdownAnim,
+                transform: [
+                  {
+                    translateY: dropdownAnim.interpolate({
+                      inputRange: [0, 1],
+                      outputRange: [-8, 0],
+                    }),
+                  },
+                ],
+              },
+            ]}
+          >
+            <Text style={styles.weekDropdownHeading}>Select Week</Text>
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              style={styles.weekDropdownScroll}
+            >
+              {weekOptions.map((week) => {
+                const isActive = week.offset === activeWeekOffset;
+                return (
+                  <Pressable
+                    key={week.offset}
+                    onPress={() => handleSelectWeek(week.offset)}
+                    style={[
+                      styles.weekDropdownItem,
+                      isActive && styles.weekDropdownItemActive,
+                    ]}
+                  >
+                    <View style={styles.weekDropdownItemLeft}>
+                      <Text
+                        style={[
+                          styles.weekDropdownTitle,
+                          isActive && styles.weekDropdownTitleActive,
+                        ]}
+                        numberOfLines={1}
+                      >
+                        {week.title}
+                      </Text>
+                      <Text style={styles.weekDropdownSub} numberOfLines={1}>
+                        {week.subtitle}
+                      </Text>
+                    </View>
+                    <Text
+                      style={[
+                        styles.weekDropdownAmount,
+                        week.total === 0 && styles.weekDropdownAmountZero,
+                        isActive && styles.weekDropdownAmountActive,
+                      ]}
+                    >
+                      {week.total > 0 ? formatCompactINR(week.total) : '₹0'}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+          </Animated.View>
+        </Pressable>
+      </Modal>
 
       <SmoothBottomSheetModal
-        visible={inspectedExpense != null}
-        onClose={() => setInspectedExpense(null)}
+        visible={expenseModal.visible}
+        onClose={() =>
+          setExpenseModal((prev) => ({ ...prev, visible: false }))
+        }
         sheetStyle={styles.modalCard}
       >
         {modalExpense ? (
           <ScrollView showsVerticalScrollIndicator={false}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>
-                {modalExpense.category}
+                {getExpenseCategories(modalExpense).join(', ')}
                 {modalExpense.subcategory
                   ? ` • ${modalExpense.subcategory}`
                   : ''}
               </Text>
-              <CloseButton onPress={() => setInspectedExpense(null)} />
+              <CloseButton
+                onPress={() =>
+                  setExpenseModal((prev) => ({ ...prev, visible: false }))
+                }
+              />
             </View>
 
             <Text style={styles.modalAmount}>
@@ -471,19 +1005,48 @@ export function ExpensesTab({ expenses, onDeleteExpense }) {
               </Text>
             ) : null}
 
-            <Pressable
-              onPress={() => {
-                const id = modalExpense.id;
-                setInspectedExpense(null);
-                onDeleteExpense(id);
-              }}
-              style={styles.deleteBtn}
-            >
-              <Text style={styles.deleteBtnText}>Delete Expense</Text>
-            </Pressable>
+            <View style={styles.modalActionsRow}>
+              <Pressable
+                onPress={() => {
+                  const target = modalExpense;
+                  setExpenseModal((prev) => ({ ...prev, visible: false }));
+                  onEditExpense?.(target);
+                }}
+                style={styles.editBtn}
+              >
+                <Text style={styles.editBtnText}>Edit Expense</Text>
+              </Pressable>
+
+              <Pressable
+                onPress={() => {
+                  const id = modalExpense.id;
+                  setExpenseModal((prev) => ({ ...prev, visible: false }));
+                  setPendingDeleteId(id);
+                }}
+                style={styles.deleteBtn}
+              >
+                <Text style={styles.deleteBtnText}>Delete Expense</Text>
+              </Pressable>
+            </View>
           </ScrollView>
         ) : null}
       </SmoothBottomSheetModal>
+
+      <ThemedConfirmModal
+        visible={pendingDeleteId != null}
+        title="Delete Expense?"
+        message="Remove this saved expense from your device?"
+        confirmLabel="Delete"
+        destructive
+        onCancel={() => setPendingDeleteId(null)}
+        onConfirm={() => {
+          const id = pendingDeleteId;
+          setPendingDeleteId(null);
+          if (id) {
+            onDeleteExpense(id);
+          }
+        }}
+      />
     </ScrollView>
   );
 }
@@ -498,13 +1061,18 @@ const styles = StyleSheet.create({
   periodRow: {
     flexDirection: 'row',
     justifyContent: 'space-around',
-    marginBottom: 14,
+    marginBottom: 12,
     paddingHorizontal: 10,
   },
   periodTab: {
     alignItems: 'center',
     paddingVertical: 4,
     paddingHorizontal: 10,
+  },
+  periodLabelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
   },
   periodText: {
     fontSize: 14,
@@ -604,33 +1172,6 @@ const styles = StyleSheet.create({
     color: PASTEL_THEME.ink,
     fontWeight: '700',
   },
-  splitFilterRow: {
-    flexDirection: 'row',
-    gap: 8,
-    marginBottom: 12,
-  },
-  filterPill: {
-    flex: 1,
-    paddingVertical: 8,
-    borderRadius: 12,
-    backgroundColor: PASTEL_THEME.surface,
-    borderWidth: 1,
-    borderColor: PASTEL_THEME.border,
-    alignItems: 'center',
-  },
-  filterPillActive: {
-    backgroundColor: PASTEL_THEME.butter,
-    borderColor: PASTEL_THEME.butter,
-  },
-  filterPillText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: PASTEL_THEME.textSecondary,
-  },
-  filterPillTextActive: {
-    color: PASTEL_THEME.butterInk,
-    fontWeight: '800',
-  },
   chartCard: {
     backgroundColor: PASTEL_THEME.surface,
     borderRadius: 22,
@@ -638,6 +1179,14 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: PASTEL_THEME.border,
     marginBottom: 12,
+  },
+  stickyTrendWrapper: {
+    backgroundColor: PASTEL_THEME.bg,
+    paddingTop: 0,
+    paddingBottom: 12,
+  },
+  stickyTrendCard: {
+    marginBottom: 0,
   },
   chartHeaderRow: {
     flexDirection: 'row',
@@ -650,14 +1199,12 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     letterSpacing: -0.3,
     color: PASTEL_THEME.textPrimary,
-    marginBottom: 10,
   },
   mediumHighlightPill: {
     backgroundColor: PASTEL_THEME.butterSoft,
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: 999,
-    marginBottom: 10,
   },
   mediumHighlightText: {
     fontSize: 11,
@@ -721,10 +1268,64 @@ const styles = StyleSheet.create({
     height: 116,
     gap: 6,
   },
+  trendHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    marginBottom: 10,
+    gap: 8,
+  },
+  trendTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+    letterSpacing: -0.3,
+    color: PASTEL_THEME.textPrimary,
+  },
+  trendHeaderActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  weekPickerPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: PASTEL_THEME.bg,
+    borderWidth: 1,
+    borderColor: PASTEL_THEME.border,
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  weekPickerPillActive: {
+    borderColor: PASTEL_THEME.ink,
+    backgroundColor: PASTEL_THEME.butterSoft,
+  },
+  weekPickerPillText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: PASTEL_THEME.ink,
+  },
+  dayFilterClearPill: {
+    backgroundColor: PASTEL_THEME.ink,
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  dayFilterClearText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: PASTEL_THEME.surface,
+  },
   barCol: {
     flex: 1,
     alignItems: 'center',
     height: '100%',
+  },
+  barColDimmed: {
+    opacity: 0.28,
   },
   barValue: {
     fontSize: 9,
@@ -733,6 +1334,10 @@ const styles = StyleSheet.create({
     marginBottom: 4,
     height: 12,
   },
+  barValueSelected: {
+    color: PASTEL_THEME.ink,
+    fontWeight: '800',
+  },
   barTrack: {
     flex: 1,
     width: '66%',
@@ -740,6 +1345,11 @@ const styles = StyleSheet.create({
     backgroundColor: PASTEL_THEME.bg,
     borderRadius: 8,
     overflow: 'hidden',
+  },
+  barTrackInner: {
+    width: '100%',
+    height: '100%',
+    justifyContent: 'flex-end',
   },
   barFill: {
     width: '100%',
@@ -751,12 +1361,16 @@ const styles = StyleSheet.create({
     color: PASTEL_THEME.textSecondary,
     marginTop: 5,
   },
+  barDaySelected: {
+    color: PASTEL_THEME.ink,
+    fontWeight: '800',
+  },
   listHeading: {
     fontSize: 18,
     fontWeight: '800',
     letterSpacing: -0.3,
     color: PASTEL_THEME.textPrimary,
-    marginTop: 4,
+    marginTop: 2,
     marginBottom: 10,
   },
   emptyCard: {
@@ -778,7 +1392,7 @@ const styles = StyleSheet.create({
     padding: 14,
     borderWidth: 1,
     borderColor: PASTEL_THEME.border,
-    marginBottom: 9,
+    marginBottom: 10,
   },
   cardPressed: {
     transform: [{ scale: 0.98 }],
@@ -787,7 +1401,7 @@ const styles = StyleSheet.create({
   expenseTopRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    alignItems: 'center',
+    alignItems: 'flex-start',
     marginBottom: 6,
     gap: 8,
   },
@@ -818,16 +1432,33 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: PASTEL_THEME.textSecondary,
   },
-  splitBadge: {
-    backgroundColor: PASTEL_THEME.butterSoft,
+  typeBadge: {
     paddingHorizontal: 8,
     paddingVertical: 4,
     borderRadius: 999,
   },
-  splitBadgeText: {
+  typeBadgePersonal: {
+    backgroundColor: PASTEL_THEME.mintSoft,
+  },
+  typeBadgeSplit: {
+    backgroundColor: PASTEL_THEME.butterSoft,
+  },
+  typeBadgeText: {
     fontSize: 10,
     fontWeight: '800',
+  },
+  typeBadgeTextPersonal: {
+    color: PASTEL_THEME.mintDeep,
+  },
+  typeBadgeTextSplit: {
     color: PASTEL_THEME.butterInk,
+  },
+  expenseNote: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: '600',
+    color: PASTEL_THEME.textSecondary,
+    lineHeight: 17,
   },
   expenseAmount: {
     fontSize: 16,
@@ -840,11 +1471,6 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     gap: 10,
-  },
-  expenseSubline: {
-    flex: 1,
-    fontSize: 12,
-    color: PASTEL_THEME.textSecondary,
   },
   expenseTime: {
     fontSize: 11,
@@ -889,18 +1515,106 @@ const styles = StyleSheet.create({
     color: PASTEL_THEME.textPrimary,
     marginBottom: 8,
   },
+  modalActionsRow: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 12,
+  },
+  editBtn: {
+    flex: 1,
+    backgroundColor: PASTEL_THEME.ink,
+    borderRadius: 14,
+    paddingVertical: 13,
+    alignItems: 'center',
+  },
+  editBtnText: {
+    color: PASTEL_THEME.surface,
+    fontSize: 14,
+    fontWeight: '800',
+  },
   deleteBtn: {
+    flex: 1,
     backgroundColor: PASTEL_THEME.dangerBg,
     borderWidth: 1,
     borderColor: PASTEL_THEME.dangerBorder,
     borderRadius: 14,
     paddingVertical: 13,
     alignItems: 'center',
-    marginTop: 12,
   },
   deleteBtnText: {
     color: PASTEL_THEME.danger,
     fontSize: 14,
     fontWeight: '800',
+  },
+  dropdownBackdrop: {
+    flex: 1,
+  },
+  weekDropdownPanel: {
+    position: 'absolute',
+    backgroundColor: PASTEL_THEME.surface,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: PASTEL_THEME.borderStrong,
+    padding: 8,
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.14,
+    shadowRadius: 14,
+    elevation: 10,
+  },
+  weekDropdownHeading: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: PASTEL_THEME.textMuted,
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+    paddingHorizontal: 8,
+    paddingTop: 4,
+    paddingBottom: 6,
+  },
+  weekDropdownScroll: {
+    flexGrow: 0,
+  },
+  weekDropdownItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 9,
+    paddingHorizontal: 10,
+    borderRadius: 11,
+    gap: 10,
+  },
+  weekDropdownItemActive: {
+    backgroundColor: PASTEL_THEME.butterSoft,
+  },
+  weekDropdownItemLeft: {
+    flex: 1,
+  },
+  weekDropdownTitle: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: PASTEL_THEME.textPrimary,
+  },
+  weekDropdownTitleActive: {
+    color: PASTEL_THEME.butterInk,
+    fontWeight: '800',
+  },
+  weekDropdownSub: {
+    fontSize: 11,
+    color: PASTEL_THEME.textSecondary,
+    marginTop: 1,
+  },
+  weekDropdownAmount: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: PASTEL_THEME.textPrimary,
+    fontVariant: ['tabular-nums'],
+  },
+  weekDropdownAmountZero: {
+    color: PASTEL_THEME.textMuted,
+    fontWeight: '600',
+  },
+  weekDropdownAmountActive: {
+    color: PASTEL_THEME.butterInk,
   },
 });

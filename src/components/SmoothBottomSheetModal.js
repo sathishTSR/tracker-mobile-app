@@ -6,7 +6,9 @@ import {
   Modal,
   Pressable,
   StyleSheet,
+  useWindowDimensions,
 } from 'react-native';
+import { useKeyboardHeight } from '../utils/keyboard';
 
 export function SmoothBottomSheetModal({
   visible,
@@ -18,6 +20,9 @@ export function SmoothBottomSheetModal({
   const [prevVisible, setPrevVisible] = useState(visible);
   const [anim] = useState(() => new Animated.Value(visible ? 1 : 0));
   const openStartedRef = useRef(visible);
+  const keyboardHeight = useKeyboardHeight();
+  const { height: windowHeight } = useWindowDimensions();
+  const availableHeight = Math.max(240, windowHeight - keyboardHeight - 36);
 
   if (visible !== prevVisible) {
     setPrevVisible(visible);
@@ -35,8 +40,8 @@ export function SmoothBottomSheetModal({
     anim.setValue(0);
     Animated.timing(anim, {
       toValue: 1,
-      duration: 340,
-      easing: Easing.bezier(0.22, 1, 0.36, 1),
+      duration: 240,
+      easing: Easing.bezier(0.16, 1, 0.3, 1),
       // Avoid Fabric DialogRootViewGroup native-driver attach race on Modal mount.
       useNativeDriver: false,
     }).start();
@@ -48,7 +53,7 @@ export function SmoothBottomSheetModal({
       anim.stopAnimation();
       anim.setValue(0);
       // Wait briefly for Android Modal onShow so the full glide plays after Dialog attaches.
-      const fallbackTimer = setTimeout(startOpenAnimation, 60);
+      const fallbackTimer = setTimeout(startOpenAnimation, 40);
       return () => clearTimeout(fallbackTimer);
     }
 
@@ -60,8 +65,8 @@ export function SmoothBottomSheetModal({
     anim.stopAnimation();
     Animated.timing(anim, {
       toValue: 0,
-      duration: 240,
-      easing: Easing.bezier(0.4, 0, 0.2, 1),
+      duration: 180,
+      easing: Easing.bezier(0.4, 0, 1, 1),
       useNativeDriver: false,
     }).start(({ finished }) => {
       if (finished) {
@@ -77,11 +82,6 @@ export function SmoothBottomSheetModal({
     }
   };
 
-  const backdropColor = anim.interpolate({
-    inputRange: [0, 1],
-    outputRange: ['rgba(0, 0, 0, 0)', 'rgba(0, 0, 0, 0.55)'],
-  });
-
   return (
     <Modal
       visible={rendered}
@@ -93,9 +93,13 @@ export function SmoothBottomSheetModal({
       onRequestClose={handleBackdropPress}
     >
       <Animated.View
-        style={[styles.root, { backgroundColor: backdropColor }]}
+        style={[styles.root, { paddingBottom: keyboardHeight }]}
         collapsable={false}
       >
+        <Animated.View
+          pointerEvents="none"
+          style={[styles.backdropFill, { opacity: anim }]}
+        />
         <Pressable
           style={styles.backdropTap}
           collapsable={false}
@@ -106,19 +110,21 @@ export function SmoothBottomSheetModal({
 
         <Animated.View
           collapsable={false}
+          renderToHardwareTextureAndroid
           style={[
             styles.sheetBase,
             sheetStyle,
+            { maxHeight: availableHeight },
             {
               opacity: anim.interpolate({
-                inputRange: [0, 0.2, 1],
+                inputRange: [0, 0.25, 1],
                 outputRange: [0, 1, 1],
               }),
               transform: [
                 {
                   translateY: anim.interpolate({
                     inputRange: [0, 1],
-                    outputRange: [180, 0],
+                    outputRange: [72, 0],
                   }),
                 },
               ],
@@ -136,6 +142,10 @@ const styles = StyleSheet.create({
   root: {
     flex: 1,
     justifyContent: 'flex-end',
+  },
+  backdropFill: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(0, 0, 0, 0.5)',
   },
   backdropTap: {
     flex: 1,

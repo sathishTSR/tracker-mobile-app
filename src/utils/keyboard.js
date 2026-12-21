@@ -26,28 +26,41 @@ export function useKeyboardHeight() {
   return keyboardHeight;
 }
 
-export function scrollInputIntoView(scrollRef, targetEvent, offset = 90) {
+export function scrollInputIntoView(scrollRef, targetEvent, offset = 24) {
   const node = targetEvent?.target;
   const scrollView = scrollRef?.current;
   if (!scrollView || !node) {
     return;
   }
 
-  setTimeout(() => {
-    if (typeof scrollView.scrollResponderScrollNativeHandleToKeyboard === 'function') {
-      scrollView.scrollResponderScrollNativeHandleToKeyboard(node, offset, true);
-    } else if (typeof node.measureLayout === 'function' && typeof scrollView.getInnerViewNode === 'function') {
-      try {
+  const doScroll = () => {
+    try {
+      const innerRef =
+        typeof scrollView.getInnerViewRef === 'function'
+          ? scrollView.getInnerViewRef()
+          : typeof scrollView.getNativeScrollRef === 'function'
+            ? scrollView.getNativeScrollRef()
+            : null;
+
+      if (
+        innerRef &&
+        typeof innerRef === 'object' &&
+        typeof node === 'object' &&
+        typeof node.measureLayout === 'function'
+      ) {
         node.measureLayout(
-          scrollView.getInnerViewNode(),
+          innerRef,
           (_x, y) => {
             scrollView.scrollTo({ y: Math.max(0, y - offset), animated: true });
           },
           () => {}
         );
-      } catch {
-        // Fallback no-op
       }
+    } catch {
+      // Fallback no-op
     }
-  }, 120);
+  };
+
+  setTimeout(doScroll, 150);
+  setTimeout(doScroll, 320);
 }

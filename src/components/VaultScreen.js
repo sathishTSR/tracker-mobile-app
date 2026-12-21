@@ -1,7 +1,6 @@
 import { useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -11,11 +10,13 @@ import {
 } from 'react-native';
 import { PASTEL_THEME } from '../constants/theme';
 import { scrollInputIntoView, useKeyboardHeight } from '../utils/keyboard';
+import { ThemedConfirmModal } from './ThemedConfirmModal';
 
 export function VaultScreen({
   configured,
   storedCount,
   onSetup,
+  onSkipPin,
   onUnlock,
   onResetVault,
 }) {
@@ -24,6 +25,7 @@ export function VaultScreen({
   const [showSecret, setShowSecret] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [resetConfirmVisible, setResetConfirmVisible] = useState(false);
 
   const scrollRef = useRef(null);
   const keyboardHeight = useKeyboardHeight();
@@ -62,20 +64,7 @@ export function VaultScreen({
   };
 
   const handleResetConfirm = () => {
-    Alert.alert(
-      'Reset App Data?',
-      'This permanently deletes your PIN and all saved expenses, splits, and notifications on this device.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Reset Everything',
-          style: 'destructive',
-          onPress: () => {
-            onResetVault();
-          },
-        },
-      ]
-    );
+    setResetConfirmVisible(true);
   };
 
   return (
@@ -102,7 +91,7 @@ export function VaultScreen({
         <Text style={styles.subtitle}>
           {configured
             ? `${storedCount} saved ${storedCount === 1 ? 'record' : 'records'} stored on this device. Enter your PIN or passphrase to continue.`
-            : 'All your expenses, splits, and notification history stay strictly offline on this phone, protected by your PIN.'}
+            : 'All your expenses, splits, and notification history stay strictly offline on this phone. Set an optional PIN or continue without one.'}
         </Text>
 
         <View style={styles.inputGroup}>
@@ -179,8 +168,39 @@ export function VaultScreen({
           <Pressable onPress={handleResetConfirm} style={styles.resetBtn}>
             <Text style={styles.resetBtnText}>Forgot PIN? Reset App Data</Text>
           </Pressable>
+        ) : onSkipPin ? (
+          <Pressable
+            onPress={async () => {
+              setBusy(true);
+              setError('');
+              try {
+                await onSkipPin();
+              } catch (e) {
+                setError(e?.message || 'Unable to continue.');
+              } finally {
+                setBusy(false);
+              }
+            }}
+            disabled={busy}
+            style={styles.skipBtn}
+          >
+            <Text style={styles.skipBtnText}>Continue without PIN</Text>
+          </Pressable>
         ) : null}
       </View>
+
+      <ThemedConfirmModal
+        visible={resetConfirmVisible}
+        title="Reset App Data?"
+        message="This permanently deletes your PIN and all saved expenses, splits, and notifications on this device."
+        confirmLabel="Reset Everything"
+        destructive
+        onCancel={() => setResetConfirmVisible(false)}
+        onConfirm={() => {
+          setResetConfirmVisible(false);
+          onResetVault();
+        }}
+      />
     </ScrollView>
   );
 }
@@ -312,5 +332,19 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: PASTEL_THEME.danger,
     fontWeight: '700',
+  },
+  skipBtn: {
+    marginTop: 12,
+    backgroundColor: PASTEL_THEME.surfaceAlt,
+    borderWidth: 1,
+    borderColor: PASTEL_THEME.borderStrong,
+    borderRadius: 14,
+    paddingVertical: 13,
+    alignItems: 'center',
+  },
+  skipBtnText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: PASTEL_THEME.textSecondary,
   },
 });

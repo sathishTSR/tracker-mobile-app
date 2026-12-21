@@ -11,7 +11,6 @@ import {
 } from 'react-native';
 import { PASTEL_THEME } from '../constants/theme';
 import { triggerLayoutEase } from '../utils/animations';
-import { useKeyboardHeight } from '../utils/keyboard';
 import { CloseButton } from './CloseButton';
 import { CloseIcon } from './Icons';
 import { SmoothBottomSheetModal } from './SmoothBottomSheetModal';
@@ -26,7 +25,6 @@ export function AppsModal({
 }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [showSelectedOnly, setShowSelectedOnly] = useState(false);
-  const keyboardHeight = useKeyboardHeight();
 
   const allowedSet = useMemo(() => new Set(allowedPackages), [allowedPackages]);
 
@@ -81,10 +79,7 @@ export function AppsModal({
     <SmoothBottomSheetModal
       visible={visible}
       onClose={onClose}
-      sheetStyle={[
-        styles.sheet,
-        { paddingBottom: keyboardHeight > 0 ? keyboardHeight : 18 },
-      ]}
+      sheetStyle={styles.sheet}
     >
       <View style={styles.header}>
         <View>
@@ -101,7 +96,7 @@ export function AppsModal({
         <TextInput
           value={searchQuery}
           onChangeText={setSearchQuery}
-          placeholder="Search apps (e.g. Gmail, Messages)..."
+          placeholder="Search apps (Gmail, Messages)..."
           placeholderTextColor={PASTEL_THEME.textMuted}
           autoCapitalize="none"
           autoCorrect={false}
@@ -190,7 +185,7 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 26,
     borderTopWidth: 1,
     borderColor: PASTEL_THEME.border,
-    padding: 18,
+    padding: 20,
     height: '86%',
   },
   header: {
@@ -200,7 +195,7 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   title: {
-    fontSize: 21,
+    fontSize: 20,
     fontWeight: '800',
     letterSpacing: -0.4,
     color: PASTEL_THEME.textPrimary,
@@ -218,7 +213,7 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     borderWidth: 1,
     borderColor: PASTEL_THEME.borderStrong,
-    marginBottom: 10,
+    marginBottom: 12,
   },
   searchInput: {
     flex: 1,
@@ -236,7 +231,7 @@ const styles = StyleSheet.create({
   filterChipsRow: {
     flexDirection: 'row',
     gap: 8,
-    marginBottom: 10,
+    marginBottom: 12,
   },
   chip: {
     paddingHorizontal: 13,

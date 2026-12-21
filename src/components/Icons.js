@@ -1,6 +1,9 @@
 import { Image, StyleSheet, View } from 'react-native';
 
 const appsIcon = require('../../assets/apps-icon.png');
+const checkIcon = require('../../assets/check-icon.png');
+const editIcon = require('../../assets/edit-icon.png');
+const trashIcon = require('../../assets/trash-icon.png');
 
 export function PlusIcon({ color = '#F6F4EC', size = 20 }) {
   const barThickness = 2.5;
@@ -110,6 +113,116 @@ export function SettingsIcon({ color = '#F6F4EC', size = 20 }) {
           />
         </View>
       ))}
+    </View>
+  );
+}
+
+export function ChevronIcon({
+  color = '#5F615C',
+  size = 16,
+  direction = 'down',
+}) {
+  const stroke = Math.max(1.8, size * 0.13);
+  const arm = size * 0.42;
+  const isUp = direction === 'up';
+  return (
+    <View style={[styles.center, { width: size, height: size }]}>
+      <View
+        style={{
+          width: arm,
+          height: arm,
+          borderRightWidth: stroke,
+          borderBottomWidth: stroke,
+          borderColor: color,
+          borderBottomRightRadius: 1.5,
+          marginTop: isUp ? size * 0.12 : -size * 0.12,
+          transform: [{ rotate: isUp ? '-135deg' : '45deg' }],
+        }}
+      />
+    </View>
+  );
+}
+
+export function PencilIcon({ color = '#18191C', size = 16 }) {
+  return (
+    <Image
+      source={editIcon}
+      style={{ width: size, height: size, tintColor: color }}
+      resizeMode="contain"
+    />
+  );
+}
+
+export function TrashIcon({ color = '#C94A3F', size = 16 }) {
+  return (
+    <Image
+      source={trashIcon}
+      style={{ width: size, height: size, tintColor: color }}
+      resizeMode="contain"
+    />
+  );
+}
+
+export function CheckIcon({ color = '#FFFFFF', size = 12 }) {
+  return (
+    <Image
+      source={checkIcon}
+      style={{ width: size, height: size, tintColor: color }}
+      resizeMode="contain"
+    />
+  );
+}
+
+export function CalendarIcon({ color = '#18191C', size = 15 }) {
+  const stroke = Math.max(1.4, size * 0.1);
+  const w = size * 0.86;
+  const h = size * 0.78;
+  const ringW = Math.max(1.8, size * 0.12);
+  const ringH = Math.max(3, size * 0.22);
+
+  return (
+    <View style={[styles.center, { width: size, height: size }]}>
+      <View
+        style={{
+          width: w,
+          height: h,
+          marginTop: size * 0.12,
+          borderRadius: Math.max(2.5, size * 0.18),
+          borderWidth: stroke,
+          borderColor: color,
+          overflow: 'hidden',
+        }}
+      >
+        <View
+          style={{
+            height: Math.max(2.5, h * 0.28),
+            backgroundColor: color,
+            opacity: 0.85,
+          }}
+        />
+      </View>
+      <View
+        style={{
+          position: 'absolute',
+          top: size * 0.04,
+          left: size * 0.27,
+          width: ringW,
+          height: ringH,
+          borderRadius: ringW,
+          backgroundColor: color,
+        }}
+      />
+      <View
+        style={{
+          position: 'absolute',
+          top: size * 0.04,
+          right: size * 0.27,
+          width: ringW,
+          height: ringH,
+          borderRadius: ringW,
+          backgroundColor: color,
+        }}
+      />
     </View>
   );
 }

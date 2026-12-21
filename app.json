@@ -2,7 +2,7 @@
   "expo": {
     "name": "pickIt",
     "slug": "pickit",
-    "version": "1.0.0",
+    "version": "1.0.0-alpha",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
@@ -12,7 +12,7 @@
     "android": {
       "package": "com.tracker.mobileapp",
       "adaptiveIcon": {
-        "backgroundColor": "#000000",
+        "backgroundColor": "#091C19",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"

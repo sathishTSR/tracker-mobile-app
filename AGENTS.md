@@ -39,3 +39,9 @@ Docs: https://docs.expo.dev/eas/index.md
 - If `ios/` and `android/` directories do not exist, they are generated (Continuous Native Generation). Never create or edit them by hand — configure native behavior in `app.json` and config plugins.
 - Expo Go only includes its bundled native modules. After adding a library with native code, the app needs a development build: `npx expo run:ios|android` locally, or `eas build --profile development`.
 - Prefer recommended Expo modules over third-party libraries, and check your available skills before adding dependencies. Docs: https://docs.expo.dev/versions/latest/index.md
+
+## Backward Compatibility
+
+- Maintain strict backward compatibility for all features, persisted SQLite schemas (`notifications_vault.db`), `SharedPreferences` settings, and migration export/import backup payloads.
+- Never drop or rename persisted SQLite columns/tables or JSON keys without a non-destructive `onUpgrade` migration path and legacy field fallbacks on read/import.
+- Keep migration backup payloads versioned (`schemaVersion`) and ensure imports handle older schema versions and missing optional fields gracefully while preserving unknown fields where applicable.

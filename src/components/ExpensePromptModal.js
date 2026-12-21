@@ -10,52 +10,146 @@ import {
 } from 'react-native';
 import { EXPENSE_CATEGORIES, formatINR } from '../constants/categories';
 import { PASTEL_THEME } from '../constants/theme';
-import { scrollInputIntoView, useKeyboardHeight } from '../utils/keyboard';
+import {
+  scrollInputIntoView,
+} from '../utils/keyboard';
 import { CloseButton } from './CloseButton';
 import { SmoothBottomSheetModal } from './SmoothBottomSheetModal';
+
+function resolveInitialCategories(draft) {
+  if (Array.isArray(draft?.categories) && draft.categories.length > 0) {
+    return draft.categories.map((c) => String(c).trim()).filter(Boolean);
+  }
+  if (typeof draft?.category === 'string' && draft.category.trim()) {
+    const parsed = draft.category
+      .split(',')
+      .map((c) => c.trim())
+      .filter(Boolean);
+    if (parsed.length > 0) {
+      return parsed;
+    }
+  }
+  return ['Meal'];
+}
 
 function ExpensePromptForm({
   draft,
   existingSplits,
+  allSplits,
   onClose,
   onIgnoreNotification,
   onSaveExpense,
 }) {
-  const initialCategoryObj =
-    EXPENSE_CATEGORIES.find((c) => c.name === (draft.category || 'Meal')) ||
+  const isEditing = Boolean(draft.expenseId);
+  const initialCategories = resolveInitialCategories(draft);
+  const firstCategoryObj =
+    EXPENSE_CATEGORIES.find((c) => c.name === initialCategories[0]) ||
     EXPENSE_CATEGORIES[0];
+  const linkedSplit = useMemo(() => {
+    if (!draft.splitId) {
+      return null;
+    }
+    const pool = allSplits || existingSplits || [];
+    return pool.find((s) => s.id === draft.splitId) || null;
+  }, [draft.splitId, allSplits, existingSplits]);
 
   const [amountText, setAmountText] = useState(
     draft.amount != null && Number(draft.amount) > 0 ? String(draft.amount) : ''
   );
-  const [category, setCategory] = useState(initialCategoryObj.name);
+  const [categories, setCategories] = useState(initialCategories);
   const [subcategory, setSubcategory] = useState(
-    draft.subcategory || initialCategoryObj.subcategories[0]
+    draft.subcategory ?? firstCategoryObj.subcategories[0]
   );
-  const [merchant, setMerchant] = useState(draft.merchant || '');
   const [note, setNote] = useState(draft.note || '');
   const [includeInSplit, setIncludeInSplit] = useState(Boolean(draft.isSplit));
-  const [splitMode, setSplitMode] = useState('new');
-  const [selectedExistingSplitId, setSelectedExistingSplitId] = useState(
-    existingSplits?.[0]?.id || null
+  const [splitMode, setSplitMode] = useState(
+    draft.isSplit && draft.splitId ? 'linked' : 'new'
   );
-  const [participantsText, setParticipantsText] = useState('');
+  const [selectedExistingSplitId, setSelectedExistingSplitId] = useState(
+    draft.splitId || existingSplits?.[0]?.id || null
+  );
+  const [friendsList, setFriendsList] = useState([]);
+  const [friendDraft, setFriendDraft] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
   const scrollRef = useRef(null);
-  const keyboardHeight = useKeyboardHeight();
 
-  const activeCategoryObj = useMemo(
-    () =>
-      EXPENSE_CATEGORIES.find((c) => c.name === category) ||
-      EXPENSE_CATEGORIES[0],
-    [category]
-  );
+  const effectiveSplitMode =
+    splitMode === 'linked' && !linkedSplit ? 'new' : splitMode;
+  const effectiveExistingSplitId =
+    existingSplits?.some((s) => s.id === selectedExistingSplitId)
+      ? selectedExistingSplitId
+      : existingSplits?.[0]?.id || null;
 
-  const handleSelectCategory = (catObj) => {
-    setCategory(catObj.name);
-    setSubcategory(catObj.subcategories[0]);
+  const availableSubcategories = useMemo(() => {
+    const seen = new Set();
+    const list = [];
+    for (const catName of categories) {
+      const catObj = EXPENSE_CATEGORIES.find((c) => c.name === catName);
+      if (!catObj) continue;
+      for (const sub of catObj.subcategories) {
+        if (!seen.has(sub)) {
+          seen.add(sub);
+          list.push(sub);
+        }
+      }
+    }
+    return list;
+  }, [categories]);
+
+  const handleToggleCategory = (catObj) => {
+    if (error) setError('');
+    setCategories((prev) => {
+      const exists = prev.includes(catObj.name);
+      const next = exists
+        ? prev.filter((name) => name !== catObj.name)
+        : [...prev, catObj.name];
+
+      const nextSubs = [];
+      for (const name of next) {
+        const obj = EXPENSE_CATEGORIES.find((c) => c.name === name);
+        if (obj) {
+          for (const s of obj.subcategories) {
+            if (!nextSubs.includes(s)) nextSubs.push(s);
+          }
+        }
+      }
+      if (nextSubs.length === 0) {
+        setSubcategory('');
+      } else if (!nextSubs.includes(subcategory)) {
+        setSubcategory(nextSubs[0]);
+      }
+      return next;
+    });
+  };
+
+  const handleAddFriend = () => {
+    const parts = friendDraft
+      .split(',')
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0 && s.toLowerCase() !== 'you');
+    if (parts.length === 0) {
+      return;
+    }
+    setFriendsList((prev) => {
+      const next = [...prev];
+      for (const name of parts) {
+        if (!next.some((f) => f.toLowerCase() === name.toLowerCase())) {
+          next.push(name);
+        }
+      }
+      return next;
+    });
+    setFriendDraft('');
+    if (error) setError('');
+  };
+
+  const handleRemoveFriend = (target) => {
+    const targetLower = target.toLowerCase();
+    setFriendsList((prev) =>
+      prev.filter((f) => f.toLowerCase() !== targetLower)
+    );
   };
 
   const handleSave = async () => {
@@ -65,21 +159,44 @@ function ExpensePromptForm({
       setError('Enter a valid amount greater than 0.');
       return;
     }
+    if (categories.length === 0) {
+      setError('Select at least one category.');
+      return;
+    }
 
     let splitConfig = null;
     if (includeInSplit) {
-      if (splitMode === 'existing' && selectedExistingSplitId) {
+      if (effectiveSplitMode === 'linked' && linkedSplit) {
+        splitConfig = {
+          mode: 'linked',
+          splitId: linkedSplit.id,
+        };
+      } else if (effectiveSplitMode === 'existing') {
+        if (!effectiveExistingSplitId) {
+          setError('Select an existing split to attach this expense.');
+          return;
+        }
         splitConfig = {
           mode: 'existing',
-          splitId: selectedExistingSplitId,
+          splitId: effectiveExistingSplitId,
         };
       } else {
-        const names = participantsText
+        const pendingFriends = friendDraft
           .split(',')
           .map((s) => s.trim())
           .filter(Boolean);
+        const seen = new Set(['you']);
+        const names = [];
+        for (const rawName of [...friendsList, ...pendingFriends]) {
+          const clean = rawName.trim();
+          const lower = clean.toLowerCase();
+          if (clean.length > 0 && !seen.has(lower)) {
+            seen.add(lower);
+            names.push(clean);
+          }
+        }
         if (names.length === 0) {
-          setError('Enter at least one friend name for the split (e.g. Arun, Priya).');
+          setError('Add at least one friend name for the split (e.g. Arun).');
           return;
         }
         splitConfig = {
@@ -94,9 +211,10 @@ function ExpensePromptForm({
       await onSaveExpense({
         id: draft?.expenseId || undefined,
         amount: parsedAmount,
-        category,
+        category: categories.join(', '),
+        categories,
         subcategory,
-        merchant: merchant.trim(),
+        merchant: draft?.merchant || '',
         note: note.trim(),
         sourceApp: draft?.sourceApp || 'Manual',
         sourceNotificationId: draft?.sourceNotificationId || null,
@@ -116,20 +234,12 @@ function ExpensePromptForm({
       ref={scrollRef}
       showsVerticalScrollIndicator={false}
       keyboardShouldPersistTaps="handled"
-      contentContainerStyle={{ paddingBottom: keyboardHeight + 16 }}
+      contentContainerStyle={{ paddingBottom: 16 }}
     >
       <View style={styles.headerRow}>
-        <View style={styles.headerTitleWrap}>
-          <View style={styles.eyebrowPill}>
-            <View style={styles.eyebrowDot} />
-            <Text style={styles.eyebrow}>
-              {draft.sourceNotificationId
-                ? 'DETECTED FROM NOTIFICATION'
-                : 'NEW EXPENSE'}
-            </Text>
-          </View>
-          <Text style={styles.heading}>Save Expense</Text>
-        </View>
+        <Text style={styles.heading}>
+          {isEditing ? 'Edit Expense' : 'Save Expense'}
+        </Text>
         <CloseButton onPress={onClose} />
       </View>
 
@@ -164,14 +274,14 @@ function ExpensePromptForm({
         style={styles.amountInput}
       />
 
-      <Text style={styles.label}>Category</Text>
+      <Text style={styles.label}>Category (tap to select / remove)</Text>
       <View style={styles.chipsWrap}>
         {EXPENSE_CATEGORIES.map((cat) => {
-          const active = cat.name === category;
+          const active = categories.includes(cat.name);
           return (
             <Pressable
               key={cat.name}
-              onPress={() => handleSelectCategory(cat)}
+              onPress={() => handleToggleCategory(cat)}
               style={[
                 styles.chip,
                 active && { backgroundColor: cat.color, borderColor: cat.color },
@@ -190,42 +300,44 @@ function ExpensePromptForm({
         })}
       </View>
 
-      <Text style={styles.label}>Subcategory</Text>
-      <View style={styles.chipsWrap}>
-        {activeCategoryObj.subcategories.map((sub) => {
-          const active = sub === subcategory;
-          return (
-            <Pressable
-              key={sub}
-              onPress={() => setSubcategory(sub)}
-              style={[styles.subChip, active && styles.subChipActive]}
-            >
-              <Text style={[styles.subChipText, active && styles.subChipTextActive]}>
-                {sub}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </View>
-
-      <Text style={styles.label}>Paid To / Merchant (Optional)</Text>
-      <TextInput
-        value={merchant}
-        onChangeText={setMerchant}
-        onFocus={(e) => scrollInputIntoView(scrollRef, e)}
-        placeholder="e.g. HDFC UPI, Swiggy, Local Store"
-        placeholderTextColor={PASTEL_THEME.textMuted}
-        style={styles.input}
-      />
+      {availableSubcategories.length > 0 ? (
+        <>
+          <Text style={styles.label}>Subcategory</Text>
+          <View style={styles.chipsWrap}>
+            {availableSubcategories.map((sub) => {
+              const active = sub === subcategory;
+              return (
+                <Pressable
+                  key={sub}
+                  onPress={() => setSubcategory(sub)}
+                  style={[styles.subChip, active && styles.subChipActive]}
+                >
+                  <Text
+                    style={[
+                      styles.subChipText,
+                      active && styles.subChipTextActive,
+                    ]}
+                  >
+                    {sub}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </>
+      ) : null}
 
       <Text style={styles.label}>Note (Optional)</Text>
       <TextInput
         value={note}
         onChangeText={setNote}
-        onFocus={(e) => scrollInputIntoView(scrollRef, e)}
-        placeholder="e.g. Morning coffee & veggies"
+        onFocus={(e) => scrollInputIntoView(scrollRef, e, 24)}
+        placeholder=""
         placeholderTextColor={PASTEL_THEME.textMuted}
-        style={styles.input}
+        multiline
+        numberOfLines={4}
+        textAlignVertical="top"
+        style={styles.noteInput}
       />
 
       <View style={styles.splitToggleRow}>
@@ -245,47 +357,75 @@ function ExpensePromptForm({
 
       {includeInSplit ? (
         <View style={styles.splitBox}>
-          {existingSplits && existingSplits.length > 0 ? (
+          {linkedSplit || (existingSplits && existingSplits.length > 0) ? (
             <View style={styles.splitModeRow}>
+              {linkedSplit ? (
+                <Pressable
+                  onPress={() => setSplitMode('linked')}
+                  style={[
+                    styles.modeBtn,
+                    effectiveSplitMode === 'linked' && styles.modeBtnActive,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.modeBtnText,
+                      effectiveSplitMode === 'linked' && styles.modeBtnTextActive,
+                    ]}
+                    numberOfLines={1}
+                  >
+                    Keep Linked
+                  </Text>
+                </Pressable>
+              ) : null}
               <Pressable
                 onPress={() => setSplitMode('new')}
                 style={[
                   styles.modeBtn,
-                  splitMode === 'new' && styles.modeBtnActive,
+                  effectiveSplitMode === 'new' && styles.modeBtnActive,
                 ]}
               >
                 <Text
                   style={[
                     styles.modeBtnText,
-                    splitMode === 'new' && styles.modeBtnTextActive,
+                    effectiveSplitMode === 'new' && styles.modeBtnTextActive,
                   ]}
                 >
-                  Create New Split
+                  Create New
                 </Text>
               </Pressable>
-              <Pressable
-                onPress={() => setSplitMode('existing')}
-                style={[
-                  styles.modeBtn,
-                  splitMode === 'existing' && styles.modeBtnActive,
-                ]}
-              >
-                <Text
+              {existingSplits && existingSplits.length > 0 ? (
+                <Pressable
+                  onPress={() => setSplitMode('existing')}
                   style={[
-                    styles.modeBtnText,
-                    splitMode === 'existing' && styles.modeBtnTextActive,
+                    styles.modeBtn,
+                    effectiveSplitMode === 'existing' && styles.modeBtnActive,
                   ]}
                 >
-                  Existing Split ({existingSplits.length})
-                </Text>
-              </Pressable>
+                  <Text
+                    style={[
+                      styles.modeBtnText,
+                      effectiveSplitMode === 'existing' && styles.modeBtnTextActive,
+                    ]}
+                  >
+                    Existing ({existingSplits.length})
+                  </Text>
+                </Pressable>
+              ) : null}
             </View>
           ) : null}
 
-          {splitMode === 'existing' && existingSplits?.length > 0 ? (
+          {effectiveSplitMode === 'linked' && linkedSplit ? (
+            <View style={[styles.existingSplitItem, styles.existingSplitItemActive]}>
+              <Text style={styles.existingSplitTitle}>{linkedSplit.title}</Text>
+              <Text style={styles.existingSplitMeta}>
+                Linked split • {formatINR(linkedSplit.totalAmount)} • {linkedSplit.participants?.length || 0} people
+              </Text>
+            </View>
+          ) : effectiveSplitMode === 'existing' && existingSplits?.length > 0 ? (
             <View style={styles.existingSplitList}>
               {existingSplits.map((sp) => {
-                const active = sp.id === selectedExistingSplitId;
+                const active = sp.id === effectiveExistingSplitId;
                 return (
                   <Pressable
                     key={sp.id}
@@ -306,16 +446,44 @@ function ExpensePromptForm({
           ) : (
             <View>
               <Text style={styles.splitHint}>
-                Enter friends to split equally with You (comma-separated):
+                Add friends to split equally with You:
               </Text>
-              <TextInput
-                value={participantsText}
-                onChangeText={setParticipantsText}
-                onFocus={(e) => scrollInputIntoView(scrollRef, e)}
-                placeholder="e.g. Arun, Priya"
-                placeholderTextColor={PASTEL_THEME.textMuted}
-                style={styles.input}
-              />
+              {friendsList.length > 0 ? (
+                <View style={styles.friendsWrap}>
+                  {friendsList.map((friend) => (
+                    <View key={friend} style={styles.friendChip}>
+                      <Text style={styles.friendChipText}>{friend}</Text>
+                      <Pressable
+                        onPress={() => handleRemoveFriend(friend)}
+                        style={styles.friendRemoveBtn}
+                        accessibilityLabel={`Remove ${friend}`}
+                      >
+                        <Text style={styles.friendRemoveText}>✕</Text>
+                      </Pressable>
+                    </View>
+                  ))}
+                </View>
+              ) : null}
+              <View style={styles.friendAddRow}>
+                <TextInput
+                  value={friendDraft}
+                  onChangeText={(val) => {
+                    setFriendDraft(val);
+                    if (error) setError('');
+                  }}
+                  onFocus={(e) => scrollInputIntoView(scrollRef, e)}
+                  placeholder="Arun"
+                  placeholderTextColor={PASTEL_THEME.textMuted}
+                  style={styles.friendInput}
+                  onSubmitEditing={handleAddFriend}
+                />
+                <Pressable
+                  onPress={handleAddFriend}
+                  style={styles.friendAddBtn}
+                >
+                  <Text style={styles.friendAddText}>+ Add</Text>
+                </Pressable>
+              </View>
             </View>
           )}
         </View>
@@ -324,7 +492,7 @@ function ExpensePromptForm({
       {error ? <Text style={styles.errorText}>{error}</Text> : null}
 
       <View style={styles.actionsRow}>
-        {draft.sourceNotificationId ? (
+        {!isEditing && draft.sourceNotificationId ? (
           <Pressable
             onPress={() => onIgnoreNotification(draft.sourceNotificationId)}
             style={styles.ignoreBtn}
@@ -339,7 +507,11 @@ function ExpensePromptForm({
           style={[styles.saveBtn, saving && styles.btnDisabled]}
         >
           <Text style={styles.saveBtnText}>
-            {saving ? 'Saving...' : 'Save Expense'}
+            {saving
+              ? 'Saving...'
+              : isEditing
+                ? 'Update Expense'
+                : 'Save Expense'}
           </Text>
         </Pressable>
       </View>
@@ -351,6 +523,7 @@ export function ExpensePromptModal({
   visible,
   draft,
   existingSplits,
+  allSplits,
   onClose,
   onIgnoreNotification,
   onSaveExpense,
@@ -367,6 +540,7 @@ export function ExpensePromptModal({
 
   const isOpen = Boolean(visible && draft);
   const formKey =
+    displayDraft.expenseId ||
     displayDraft.sourceNotificationId ||
     String(displayDraft.spentAt || 'new');
 
@@ -380,6 +554,7 @@ export function ExpensePromptModal({
         key={formKey}
         draft={displayDraft}
         existingSplits={existingSplits}
+        allSplits={allSplits}
         onClose={onClose}
         onIgnoreNotification={onIgnoreNotification}
         onSaveExpense={onSaveExpense}
@@ -401,40 +576,13 @@ const styles = StyleSheet.create({
   headerRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     marginBottom: 12,
   },
-  headerTitleWrap: {
-    flex: 1,
-    paddingRight: 10,
-  },
-  eyebrowPill: {
-    alignSelf: 'flex-start',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: PASTEL_THEME.butterSoft,
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-    borderRadius: 999,
-    marginBottom: 6,
-  },
-  eyebrowDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: PASTEL_THEME.butterInk,
-  },
-  eyebrow: {
-    fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 0.9,
-    color: PASTEL_THEME.butterInk,
-  },
   heading: {
-    fontSize: 22,
+    fontSize: 20,
     fontWeight: '800',
-    letterSpacing: -0.5,
+    letterSpacing: -0.4,
     color: PASTEL_THEME.textPrimary,
   },
   notifPreviewBox: {
@@ -543,6 +691,19 @@ const styles = StyleSheet.create({
     color: PASTEL_THEME.textPrimary,
     marginBottom: 12,
   },
+  noteInput: {
+    backgroundColor: PASTEL_THEME.surface,
+    borderWidth: 1,
+    borderColor: PASTEL_THEME.borderStrong,
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    minHeight: 104,
+    fontSize: 15,
+    lineHeight: 21,
+    color: PASTEL_THEME.textPrimary,
+    marginBottom: 14,
+  },
   splitToggleRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -628,6 +789,64 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: PASTEL_THEME.textSecondary,
     marginBottom: 8,
+  },
+  friendsWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginBottom: 8,
+  },
+  friendChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: PASTEL_THEME.surface,
+    borderWidth: 1,
+    borderColor: PASTEL_THEME.borderStrong,
+    borderRadius: 999,
+    paddingLeft: 12,
+    paddingRight: 10,
+    paddingVertical: 6,
+    gap: 6,
+  },
+  friendChipText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: PASTEL_THEME.textSecondary,
+  },
+  friendRemoveBtn: {
+    paddingHorizontal: 2,
+  },
+  friendRemoveText: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: PASTEL_THEME.textMuted,
+  },
+  friendAddRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  friendInput: {
+    flex: 1,
+    backgroundColor: PASTEL_THEME.bg,
+    borderWidth: 1,
+    borderColor: PASTEL_THEME.borderStrong,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    fontSize: 14,
+    color: PASTEL_THEME.textPrimary,
+  },
+  friendAddBtn: {
+    backgroundColor: PASTEL_THEME.butter,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+  },
+  friendAddText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: PASTEL_THEME.butterInk,
   },
   errorText: {
     color: PASTEL_THEME.danger,

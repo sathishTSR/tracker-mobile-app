@@ -34,7 +34,8 @@ function RingSlice({ size, startDeg, sweepDeg, color }) {
             width: size,
             height: size,
             borderRadius: half,
-            transform: [{ rotate: `${clampedSweep - 180}deg` }],
+            overflow: 'hidden',
+            transform: [{ rotate: `${clampedSweep}deg` }],
           }}
         >
           <View
@@ -90,11 +91,15 @@ export function DonutChart({
 
     const built = [];
     let cursorDeg = 0;
+    const activeSegs = segments.filter((seg) => (Number(seg.amount) || 0) > 0);
 
-    for (const seg of segments) {
+    for (let i = 0; i < activeSegs.length; i += 1) {
+      const seg = activeSegs[i];
       const value = Number(seg.amount) || 0;
-      if (value <= 0) continue;
       const sweep = (value / total) * 360;
+      const isLast = i === activeSegs.length - 1;
+      const pad = !isLast && activeSegs.length > 1 ? 0.6 : 0;
+
       if (sweep > 180) {
         built.push({
           key: `${seg.name}-a`,
@@ -104,15 +109,15 @@ export function DonutChart({
         });
         built.push({
           key: `${seg.name}-b`,
-          startDeg: cursorDeg + 180,
-          sweepDeg: sweep - 180,
+          startDeg: cursorDeg + 179.4,
+          sweepDeg: Math.min(180, sweep - 179.4 + pad),
           color: seg.color,
         });
       } else {
         built.push({
           key: seg.name,
           startDeg: cursorDeg,
-          sweepDeg: sweep,
+          sweepDeg: Math.min(180, sweep + pad),
           color: seg.color,
         });
       }
@@ -126,6 +131,7 @@ export function DonutChart({
 
   return (
     <Animated.View
+      renderToHardwareTextureAndroid
       style={[
         styles.wrapper,
         {

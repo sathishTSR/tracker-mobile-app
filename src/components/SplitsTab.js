@@ -1,6 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
 import {
-  Alert,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -14,29 +13,34 @@ import {
   formatINR,
 } from '../constants/categories';
 import { PASTEL_THEME } from '../constants/theme';
-import { formatTime } from '../utils/formatters';
-import { scrollInputIntoView, useKeyboardHeight } from '../utils/keyboard';
+import { createUniqueId, formatTime } from '../utils/formatters';
+import { scrollInputIntoView } from '../utils/keyboard';
 import { CloseButton } from './CloseButton';
+import { CheckIcon } from './Icons';
 import { SmoothBottomSheetModal } from './SmoothBottomSheetModal';
+import { ThemedConfirmModal } from './ThemedConfirmModal';
 
 export function SplitsTab({
   splits,
   onCreateSplit,
+  onUpdateSplit,
   onToggleParticipantPaid,
   onDeleteSplit,
   onOpenPaymentApp,
 }) {
-  const [createVisible, setCreateVisible] = useState(false);
+  const [modalVisible, setModalVisible] = useState(false);
+  const [editingSplit, setEditingSplit] = useState(null);
   const [title, setTitle] = useState('');
   const [totalAmountText, setTotalAmountText] = useState('');
   const [paidBy, setPaidBy] = useState('You');
-  const [participantsText, setParticipantsText] = useState('');
+  const [friendsList, setFriendsList] = useState([]);
+  const [friendDraft, setFriendDraft] = useState('');
   const [category, setCategory] = useState('Meal');
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
+  const [confirmState, setConfirmState] = useState(null);
 
   const modalScrollRef = useRef(null);
-  const keyboardHeight = useKeyboardHeight();
 
   const summary = useMemo(() => {
     let totalVolume = 0;
@@ -45,11 +49,12 @@ export function SplitsTab({
 
     for (const sp of splits) {
       totalVolume += Number(sp.totalAmount) || 0;
+      const payerLower = (sp.paidBy || 'You').trim().toLowerCase();
       if (sp.settled) {
         settledCount += 1;
       } else {
         for (const p of sp.participants || []) {
-          if (!p.paid && p.name !== sp.paidBy) {
+          if (!p.paid && (p.name || '').trim().toLowerCase() !== payerLower) {
             pendingOwed += Number(p.share) || 0;
           }
         }
@@ -60,16 +65,65 @@ export function SplitsTab({
   }, [splits]);
 
   const handleOpenCreate = () => {
+    setEditingSplit(null);
     setTitle('');
     setTotalAmountText('');
     setPaidBy('You');
-    setParticipantsText('');
+    setFriendsList([]);
+    setFriendDraft('');
     setCategory('Meal');
     setError('');
-    setCreateVisible(true);
+    setModalVisible(true);
   };
 
-  const handleCreateSubmit = async () => {
+  const handleOpenEdit = (split) => {
+    setEditingSplit(split);
+    setTitle(split.title || '');
+    setTotalAmountText(
+      split.totalAmount != null && Number(split.totalAmount) > 0
+        ? String(split.totalAmount)
+        : ''
+    );
+    setPaidBy(split.paidBy || 'You');
+    const friends = (split.participants || [])
+      .map((p) => (p.name || '').trim())
+      .filter((name) => name.length > 0 && name.toLowerCase() !== 'you');
+    setFriendsList(friends);
+    setFriendDraft('');
+    setCategory(split.category || 'Meal');
+    setError('');
+    setModalVisible(true);
+  };
+
+  const handleAddFriend = () => {
+    const parts = friendDraft
+      .split(',')
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0 && s.toLowerCase() !== 'you');
+    if (parts.length === 0) {
+      return;
+    }
+    setFriendsList((prev) => {
+      const next = [...prev];
+      for (const name of parts) {
+        if (!next.some((f) => f.toLowerCase() === name.toLowerCase())) {
+          next.push(name);
+        }
+      }
+      return next;
+    });
+    setFriendDraft('');
+    if (error) setError('');
+  };
+
+  const handleRemoveFriend = (target) => {
+    const targetLower = target.toLowerCase();
+    setFriendsList((prev) =>
+      prev.filter((f) => f.toLowerCase() !== targetLower)
+    );
+  };
+
+  const handleSaveSubmit = async () => {
     setError('');
     const totalAmount = parseFloat(totalAmountText.replace(/,/g, ''));
     if (!title.trim()) {
@@ -81,40 +135,91 @@ export function SplitsTab({
       return;
     }
 
-    const otherNames = participantsText
+    const rawPaidBy = paidBy.trim() || 'You';
+    const normalizedPaidBy =
+      rawPaidBy.toLowerCase() === 'you' ? 'You' : rawPaidBy;
+
+    const seenNames = new Set(['you']);
+    const otherNames = [];
+    const pendingFriends = friendDraft
       .split(',')
       .map((s) => s.trim())
-      .filter((s) => s.length > 0 && s.toLowerCase() !== 'you');
+      .filter(Boolean);
+    for (const part of [...friendsList, ...pendingFriends]) {
+      const clean = part.trim();
+      const lower = clean.toLowerCase();
+      if (clean.length > 0 && !seenNames.has(lower)) {
+        seenNames.add(lower);
+        otherNames.push(clean);
+      }
+    }
+
+    if (
+      normalizedPaidBy.toLowerCase() !== 'you' &&
+      !seenNames.has(normalizedPaidBy.toLowerCase())
+    ) {
+      seenNames.add(normalizedPaidBy.toLowerCase());
+      otherNames.push(normalizedPaidBy);
+    }
 
     if (otherNames.length === 0) {
-      setError('Add at least one friend name (comma-separated).');
+      setError('Add at least one friend name.');
       return;
+    }
+
+    const existingParticipantsByName = new Map();
+    if (editingSplit) {
+      for (const prev of editingSplit.participants || []) {
+        const key = (prev.name || '').trim().toLowerCase();
+        if (key) {
+          existingParticipantsByName.set(key, prev);
+        }
+      }
     }
 
     const allNames = ['You', ...otherNames];
     const perPerson = Number((totalAmount / allNames.length).toFixed(2));
-    const participants = allNames.map((name, idx) => ({
-      id: `p-${idx}-${Date.now()}`,
-      name,
-      share:
-        idx === allNames.length - 1
-          ? Number((totalAmount - perPerson * (allNames.length - 1)).toFixed(2))
-          : perPerson,
-      paid: name === paidBy.trim(),
-    }));
+    const participants = allNames.map((name, idx) => {
+      const prev = existingParticipantsByName.get(name.toLowerCase());
+      const isPayer = name.toLowerCase() === normalizedPaidBy.toLowerCase();
+      return {
+        id: prev?.id || createUniqueId('p'),
+        name,
+        share:
+          idx === allNames.length - 1
+            ? Number((totalAmount - perPerson * (allNames.length - 1)).toFixed(2))
+            : perPerson,
+        paid: prev ? Boolean(prev.paid || isPayer) : isPayer,
+      };
+    });
+    const settled =
+      participants.length > 0 && participants.every((p) => p.paid);
 
     setSaving(true);
     try {
-      await onCreateSplit({
-        title: title.trim(),
-        totalAmount,
-        paidBy: paidBy.trim() || 'You',
-        category,
-        participants,
-        settled: false,
-        createdAt: Date.now(),
-      });
-      setCreateVisible(false);
+      if (editingSplit && onUpdateSplit) {
+        await onUpdateSplit({
+          ...editingSplit,
+          title: title.trim(),
+          totalAmount,
+          paidBy: normalizedPaidBy,
+          category,
+          participants,
+          settled,
+        });
+      } else {
+        await onCreateSplit({
+          title: title.trim(),
+          totalAmount,
+          paidBy: normalizedPaidBy,
+          category,
+          participants,
+          settled,
+          createdAt: Date.now(),
+        });
+      }
+      setModalVisible(false);
+      setEditingSplit(null);
     } catch (e) {
       setError(e?.message || 'Failed to save split.');
     } finally {
@@ -125,10 +230,14 @@ export function SplitsTab({
   const handleLaunchApp = (app) => {
     const launched = onOpenPaymentApp(app.packageName);
     if (!launched) {
-      Alert.alert(
-        `${app.label} Not Found`,
-        `${app.label} (${app.packageName}) is not installed on this device.`
-      );
+      setConfirmState({
+        type: 'info',
+        title: `${app.label} Not Found`,
+        message: `${app.label} (${app.packageName}) is not installed on this device.`,
+        confirmLabel: 'OK',
+        hideCancel: true,
+        destructive: false,
+      });
     }
   };
 
@@ -161,12 +270,12 @@ export function SplitsTab({
 
       <View style={styles.actionsRow}>
         <Pressable onPress={handleOpenCreate} style={styles.createBtn}>
-          <Text style={styles.createBtnText}>+ Create Split (GPay Style)</Text>
+          <Text style={styles.createBtnText}>+ New Split</Text>
         </Pressable>
       </View>
 
       <View style={styles.quickAppsRow}>
-        <Text style={styles.quickAppsLabel}>Open App:</Text>
+        <Text style={styles.quickAppsLabel}>Pay via:</Text>
         {PAYMENT_APPS.map((app) => (
           <Pressable
             key={app.packageName}
@@ -182,7 +291,7 @@ export function SplitsTab({
         <View style={styles.emptyCard}>
           <Text style={styles.emptyHeading}>No Split Expenses Yet</Text>
           <Text style={styles.emptyBody}>
-            Create a split here or turn on &quot;Include in Split Expense&quot; when saving an expense. Track who paid and settle shares like Google Pay.
+            Create a split here or turn on &quot;Include in Split Expense&quot; when saving an expense to track shared bills and settle shares.
           </Text>
         </View>
       ) : (
@@ -225,7 +334,10 @@ export function SplitsTab({
                 <Pressable
                   key={p.id}
                   onPress={() => onToggleParticipantPaid(split, p.id)}
-                  style={styles.participantRow}
+                  style={({ pressed }) => [
+                    styles.participantRow,
+                    pressed && styles.participantRowPressed,
+                  ]}
                 >
                   <View style={styles.participantInfo}>
                     <View
@@ -234,7 +346,7 @@ export function SplitsTab({
                         p.paid && styles.checkCirclePaid,
                       ]}
                     >
-                      <Text style={styles.checkText}>{p.paid ? '✓' : ''}</Text>
+                      {p.paid ? <CheckIcon color="#FFFFFF" size={12} /> : null}
                     </View>
                     <Text style={styles.participantName}>{p.name}</Text>
                   </View>
@@ -260,39 +372,58 @@ export function SplitsTab({
               <Text style={styles.participantsFooter}>
                 {split.participants?.length || 0} participants
               </Text>
-              <Pressable
-                onPress={() =>
-                  Alert.alert('Delete Split?', `Remove "${split.title}"?`, [
-                    { text: 'Cancel', style: 'cancel' },
-                    {
-                      text: 'Delete',
-                      style: 'destructive',
-                      onPress: () => onDeleteSplit(split.id),
-                    },
-                  ])
-                }
-              >
-                <Text style={styles.deleteLink}>Delete</Text>
-              </Pressable>
+              <View style={styles.splitFooterActions}>
+                <Pressable
+                  onPress={() => handleOpenEdit(split)}
+                  hitSlop={8}
+                >
+                  <Text style={styles.editLink}>Edit</Text>
+                </Pressable>
+                <Pressable
+                  onPress={() =>
+                    setConfirmState({
+                      type: 'delete',
+                      splitId: split.id,
+                      title: 'Delete Split?',
+                      message: `Remove "${split.title}"?`,
+                      confirmLabel: 'Delete',
+                      destructive: true,
+                    })
+                  }
+                  hitSlop={8}
+                >
+                  <Text style={styles.deleteLink}>Delete</Text>
+                </Pressable>
+              </View>
             </View>
           </View>
         ))
       )}
 
       <SmoothBottomSheetModal
-        visible={createVisible}
-        onClose={() => setCreateVisible(false)}
+        visible={modalVisible}
+        onClose={() => {
+          setModalVisible(false);
+          setEditingSplit(null);
+        }}
         sheetStyle={styles.modalSheet}
       >
         <ScrollView
           ref={modalScrollRef}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
-          contentContainerStyle={{ paddingBottom: keyboardHeight + 16 }}
+          contentContainerStyle={{ paddingBottom: 16 }}
         >
           <View style={styles.modalHeader}>
-            <Text style={styles.modalTitle}>Create Split Expense</Text>
-            <CloseButton onPress={() => setCreateVisible(false)} />
+            <Text style={styles.modalTitle}>
+              {editingSplit ? 'Edit Split Expense' : 'Create Split Expense'}
+            </Text>
+            <CloseButton
+              onPress={() => {
+                setModalVisible(false);
+                setEditingSplit(null);
+              }}
+            />
           </View>
 
           <Text style={styles.label}>Title</Text>
@@ -300,7 +431,7 @@ export function SplitsTab({
             value={title}
             onChangeText={setTitle}
             onFocus={(e) => scrollInputIntoView(modalScrollRef, e)}
-            placeholder="e.g. Friday Dinner, Room Groceries"
+            placeholder="Friday Dinner, Room Groceries"
             placeholderTextColor={PASTEL_THEME.textMuted}
             style={styles.input}
           />
@@ -326,17 +457,44 @@ export function SplitsTab({
             style={styles.input}
           />
 
-          <Text style={styles.label}>
-            Friends to Split With (comma-separated)
-          </Text>
-          <TextInput
-            value={participantsText}
-            onChangeText={setParticipantsText}
-            onFocus={(e) => scrollInputIntoView(modalScrollRef, e)}
-            placeholder="e.g. Arun, Priya, Karthik"
-            placeholderTextColor={PASTEL_THEME.textMuted}
-            style={styles.input}
-          />
+          <Text style={styles.label}>Friends to Split With</Text>
+          {friendsList.length > 0 ? (
+            <View style={styles.friendsWrap}>
+              {friendsList.map((friend) => (
+                <View key={friend} style={styles.friendChip}>
+                  <Text style={styles.friendChipText}>{friend}</Text>
+                  <Pressable
+                    onPress={() => handleRemoveFriend(friend)}
+                    style={styles.friendRemoveBtn}
+                    accessibilityLabel={`Remove ${friend}`}
+                  >
+                    <Text style={styles.friendRemoveText}>✕</Text>
+                  </Pressable>
+                </View>
+              ))}
+            </View>
+          ) : null}
+
+          <View style={styles.friendAddRow}>
+            <TextInput
+              value={friendDraft}
+              onChangeText={(val) => {
+                setFriendDraft(val);
+                if (error) setError('');
+              }}
+              onFocus={(e) => scrollInputIntoView(modalScrollRef, e)}
+              placeholder="Arun"
+              placeholderTextColor={PASTEL_THEME.textMuted}
+              style={styles.friendInput}
+              onSubmitEditing={handleAddFriend}
+            />
+            <Pressable
+              onPress={handleAddFriend}
+              style={styles.friendAddBtn}
+            >
+              <Text style={styles.friendAddText}>+ Add</Text>
+            </Pressable>
+          </View>
 
           <Text style={styles.label}>Category</Text>
           <View style={styles.catChipsWrap}>
@@ -370,16 +528,37 @@ export function SplitsTab({
           {error ? <Text style={styles.errorText}>{error}</Text> : null}
 
           <Pressable
-            onPress={handleCreateSubmit}
+            onPress={handleSaveSubmit}
             disabled={saving}
             style={styles.submitBtn}
           >
             <Text style={styles.submitBtnText}>
-              {saving ? 'Saving...' : 'Save Split'}
+              {saving
+                ? 'Saving...'
+                : editingSplit
+                  ? 'Update Split'
+                  : 'Save Split'}
             </Text>
           </Pressable>
         </ScrollView>
       </SmoothBottomSheetModal>
+
+      <ThemedConfirmModal
+        visible={confirmState != null}
+        title={confirmState?.title || ''}
+        message={confirmState?.message || ''}
+        confirmLabel={confirmState?.confirmLabel || 'Confirm'}
+        destructive={Boolean(confirmState?.destructive)}
+        hideCancel={Boolean(confirmState?.hideCancel)}
+        onCancel={() => setConfirmState(null)}
+        onConfirm={() => {
+          const target = confirmState;
+          setConfirmState(null);
+          if (target?.type === 'delete' && target.splitId) {
+            onDeleteSplit(target.splitId);
+          }
+        }}
+      />
     </ScrollView>
   );
 }
@@ -394,7 +573,7 @@ const styles = StyleSheet.create({
   summaryCard: {
     flexDirection: 'row',
     backgroundColor: PASTEL_THEME.butterSoft,
-    borderRadius: 20,
+    borderRadius: 22,
     padding: 16,
     borderWidth: 1,
     borderColor: PASTEL_THEME.butter,
@@ -423,7 +602,7 @@ const styles = StyleSheet.create({
     color: PASTEL_THEME.textPrimary,
   },
   actionsRow: {
-    marginBottom: 10,
+    marginBottom: 12,
   },
   createBtn: {
     backgroundColor: PASTEL_THEME.ink,
@@ -441,7 +620,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     flexWrap: 'wrap',
     gap: 8,
-    marginBottom: 14,
+    marginBottom: 12,
   },
   quickAppsLabel: {
     fontSize: 12,
@@ -484,7 +663,7 @@ const styles = StyleSheet.create({
   splitCard: {
     backgroundColor: PASTEL_THEME.surface,
     borderRadius: 18,
-    padding: 15,
+    padding: 14,
     borderWidth: 1,
     borderColor: PASTEL_THEME.border,
     marginBottom: 10,
@@ -549,7 +728,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingVertical: 4,
+    paddingVertical: 5,
+  },
+  participantRowPressed: {
+    opacity: 0.7,
   },
   participantInfo: {
     flexDirection: 'row',
@@ -568,11 +750,6 @@ const styles = StyleSheet.create({
   checkCirclePaid: {
     backgroundColor: PASTEL_THEME.mintDeep,
     borderColor: PASTEL_THEME.mintDeep,
-  },
-  checkText: {
-    color: '#FFFFFF',
-    fontSize: 12,
-    fontWeight: '800',
   },
   participantName: {
     fontSize: 14,
@@ -610,6 +787,16 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '600',
     color: PASTEL_THEME.textMuted,
+  },
+  splitFooterActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+  },
+  editLink: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: PASTEL_THEME.mintDeep,
   },
   deleteLink: {
     fontSize: 12,
@@ -672,6 +859,65 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '600',
     color: PASTEL_THEME.textSecondary,
+  },
+  friendsWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginBottom: 8,
+  },
+  friendChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: PASTEL_THEME.surface,
+    borderWidth: 1,
+    borderColor: PASTEL_THEME.borderStrong,
+    borderRadius: 999,
+    paddingLeft: 12,
+    paddingRight: 10,
+    paddingVertical: 6,
+    gap: 6,
+  },
+  friendChipText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: PASTEL_THEME.textSecondary,
+  },
+  friendRemoveBtn: {
+    paddingHorizontal: 2,
+  },
+  friendRemoveText: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: PASTEL_THEME.textMuted,
+  },
+  friendAddRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 12,
+  },
+  friendInput: {
+    flex: 1,
+    backgroundColor: PASTEL_THEME.surface,
+    borderWidth: 1,
+    borderColor: PASTEL_THEME.borderStrong,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    fontSize: 14,
+    color: PASTEL_THEME.textPrimary,
+  },
+  friendAddBtn: {
+    backgroundColor: PASTEL_THEME.butter,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+  },
+  friendAddText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: PASTEL_THEME.butterInk,
   },
   errorText: {
     color: PASTEL_THEME.danger,

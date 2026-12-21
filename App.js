@@ -21,13 +21,19 @@ import {
   clearStoredNotifications,
   deleteEncryptedExpense,
   deleteEncryptedSplit,
+  deleteStoredNotification,
+  enableVaultPassphrase,
+  exportAllData,
+  getAddedExpenseNotifications,
   getAllowedPackages,
+  getCustomExtractors,
   getDecryptedExpenses,
   getDecryptedSplits,
   getInstalledApps,
   getListeningRules,
   getPendingExpenseNotifications,
   getVaultStatus,
+  importAllData,
   isLegacyNativeModuleOnly,
   isNotificationListenerAvailable,
   isNotificationListenerEnabled,
@@ -35,35 +41,41 @@ import {
   openExternalApp,
   openNotificationListenerSettings,
   openOverlaySettings,
+  removeVaultPassphrase,
   resetVault,
   saveEncryptedExpense,
   saveEncryptedSplit,
   setAllowedPackages as saveAllowedPackages,
+  setCustomExtractors as saveCustomExtractors,
   setListeningRules as saveListeningRules,
   setupVaultPassphrase,
+  setupVaultWithoutPassphrase,
   unlockVault,
-  updateNotificationExpenseStatus,
 } from './modules/notification-listener';
 import { AppSettingsModal } from './src/components/AppSettingsModal';
 import { AppsModal } from './src/components/AppsModal';
 import { ExpensePromptModal } from './src/components/ExpensePromptModal';
 import { ExpensesTab } from './src/components/ExpensesTab';
 import { AppsGridIcon, PlusIcon, SettingsIcon } from './src/components/Icons';
+import { ListenersModal } from './src/components/ListenersModal';
 import { SplitsTab } from './src/components/SplitsTab';
 import { VaultScreen } from './src/components/VaultScreen';
 import { FONT_FAMILY, PASTEL_THEME } from './src/constants/theme';
 import { triggerLayoutEase } from './src/utils/animations';
-import { mergeNotifications } from './src/utils/formatters';
+import {
+  createUniqueId,
+  mergeNotifications,
+  normalizeListeningRules,
+} from './src/utils/formatters';
 
 function buildDraftFromNotification(notif) {
   return {
     amount: notif.detectedAmount || '',
     category: 'Meal',
+    categories: ['Meal'],
     subcategory: 'Lunch',
-    merchant: notif.title || '',
-    note: notif.matchedRuleName
-      ? `Matched: ${notif.matchedRuleName}`
-      : '',
+    merchant: '',
+    note: '',
     sourceApp: notif.appName || notif.packageName || 'Notification',
     sourceNotificationId: notif.id,
     matchedRuleName: notif.matchedRuleName || '',
@@ -71,6 +83,7 @@ function buildDraftFromNotification(notif) {
     notificationSnippet: notif.text || notif.subText || '',
     spentAt: notif.postTime || Date.now(),
     isSplit: false,
+    splitId: null,
   };
 }
 
@@ -90,21 +103,29 @@ export default function App() {
   const [vaultStatus, setVaultStatus] = useState(() =>
     nativeAvailable
       ? getVaultStatus()
-      : { configured: false, unlocked: false, storedCount: 0 }
+      : { configured: false, unlocked: false, pinEnabled: false, storedCount: 0 }
   );
   const [allowedPackages, setAllowedPackages] = useState(() =>
     nativeAvailable ? getAllowedPackages() : []
   );
   const [listeningRules, setListeningRules] = useState(() =>
-    nativeAvailable ? getListeningRules() : []
+    nativeAvailable ? normalizeListeningRules(getListeningRules()).rules : []
+  );
+  const [customExtractors, setCustomExtractors] = useState(() =>
+    nativeAvailable ? getCustomExtractors() : []
   );
   const [installedApps, setInstalledApps] = useState([]);
   const [loadingApps, setLoadingApps] = useState(false);
   const [pendingNotifications, setPendingNotifications] = useState([]);
+  const [addedNotifications, setAddedNotifications] = useState([]);
   const [expenses, setExpenses] = useState([]);
   const [splits, setSplits] = useState([]);
   const [activeTab, setActiveTab] = useState('expenses');
   const [settingsVisible, setSettingsVisible] = useState(false);
+  const [listenersVisible, setListenersVisible] = useState(false);
+  const [listenersTab, setListenersTab] = useState('pending');
+  const [returnToListenersAfterPrompt, setReturnToListenersAfterPrompt] =
+    useState(false);
   const [appsModalVisible, setAppsModalVisible] = useState(false);
   const [expenseDraft, setExpenseDraft] = useState(null);
   const [tabBarWidth, setTabBarWidth] = useState(0);
@@ -170,16 +191,20 @@ export default function App() {
 
   const loadUnlockedData = useCallback(async () => {
     if (!nativeAvailable) {
-      return;
+      return { pendingCount: 0 };
     }
-    const [pendingItems, expenseItems, splitItems] = await Promise.all([
-      getPendingExpenseNotifications(),
-      getDecryptedExpenses({ limit: 500, offset: 0 }),
-      getDecryptedSplits({ limit: 200, offset: 0 }),
-    ]);
+    const [pendingItems, addedItems, expenseItems, splitItems] =
+      await Promise.all([
+        getPendingExpenseNotifications(),
+        getAddedExpenseNotifications(),
+        getDecryptedExpenses({ limit: 5000, offset: 0 }),
+        getDecryptedSplits({ limit: 1000, offset: 0 }),
+      ]);
 
     const validPending = Array.isArray(pendingItems) ? pendingItems : [];
+    const validAdded = Array.isArray(addedItems) ? addedItems : [];
     setPendingNotifications(validPending);
+    setAddedNotifications(validAdded);
     setExpenses(Array.isArray(expenseItems) ? expenseItems : []);
     setSplits(Array.isArray(splitItems) ? splitItems : []);
 
@@ -188,6 +213,8 @@ export default function App() {
         current || buildDraftFromNotification(validPending[0])
       );
     }
+
+    return { pendingCount: validPending.length };
   }, [nativeAvailable]);
 
   const syncAllState = useCallback(async () => {
@@ -197,13 +224,19 @@ export default function App() {
     setListenerEnabled(isNotificationListenerEnabled());
     setOverlayEnabled(canDrawOverlays());
     setAllowedPackages(getAllowedPackages());
-    setListeningRules(getListeningRules());
+    setCustomExtractors(getCustomExtractors());
+    const normalizedRules = normalizeListeningRules(getListeningRules());
+    if (normalizedRules.changed) {
+      saveListeningRules(normalizedRules.rules);
+    }
+    setListeningRules(normalizedRules.rules);
     const status = getVaultStatus();
     setVaultStatus(status);
     if (status.unlocked) {
       await loadUnlockedData();
     } else {
       setPendingNotifications([]);
+      setAddedNotifications([]);
       setExpenses([]);
       setSplits([]);
     }
@@ -214,8 +247,13 @@ export default function App() {
       return undefined;
     }
 
-    syncAllState();
-    loadApps();
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (!cancelled) {
+        syncAllState();
+        loadApps();
+      }
+    });
 
     const appStateSub = AppState.addEventListener('change', (nextState) => {
       if (nextState === 'active') {
@@ -244,6 +282,7 @@ export default function App() {
     });
 
     return () => {
+      cancelled = true;
       appStateSub.remove();
       notifSub.remove();
       vaultUpdatedSub.remove();
@@ -259,6 +298,33 @@ export default function App() {
     if (allowedPackages.length === 0) {
       setAppsModalVisible(true);
     }
+  };
+
+  const handleSetupWithoutPin = async () => {
+    await setupVaultWithoutPassphrase();
+    await requestPostNotificationsIfNeeded();
+    setVaultStatus(getVaultStatus());
+    await loadUnlockedData();
+    await loadApps();
+    if (allowedPackages.length === 0) {
+      setAppsModalVisible(true);
+    }
+  };
+
+  const handleCreatePinInSettings = async (newPassphrase) => {
+    const ok = await enableVaultPassphrase(newPassphrase);
+    if (ok) {
+      setVaultStatus({ ...getVaultStatus(), pinEnabled: true });
+    }
+    return ok;
+  };
+
+  const handleRemovePinInSettings = async (currentPassphrase) => {
+    const ok = await removeVaultPassphrase(currentPassphrase);
+    if (ok) {
+      setVaultStatus({ ...getVaultStatus(), pinEnabled: false });
+    }
+    return ok;
   };
 
   const handleUnlockApp = async (passphrase) => {
@@ -279,6 +345,7 @@ export default function App() {
     lockVault();
     setExpenseDraft(null);
     setPendingNotifications([]);
+    setAddedNotifications([]);
     setExpenses([]);
     setSplits([]);
     setVaultStatus(getVaultStatus());
@@ -288,67 +355,173 @@ export default function App() {
     await resetVault();
     setExpenseDraft(null);
     setPendingNotifications([]);
+    setAddedNotifications([]);
     setExpenses([]);
     setSplits([]);
     setVaultStatus(getVaultStatus());
   };
 
-  const handleTogglePackage = (packageName) => {
-    triggerLayoutEase();
-    const exists = allowedPackages.includes(packageName);
-    const next = exists
-      ? allowedPackages.filter((pkg) => pkg !== packageName)
-      : [...allowedPackages, packageName];
-    setAllowedPackages(next);
-    saveAllowedPackages(next);
+  const handleExportData = async () => {
+    return exportAllData();
   };
 
-  const handleSaveRulesForApp = (packageName, nextAppRules, autoEnableApp) => {
-    triggerLayoutEase();
-    const otherRules = listeningRules.filter(
-      (r) => r.packageName !== packageName
-    );
-    const mergedRules = [...otherRules, ...nextAppRules];
-    setListeningRules(mergedRules);
-    saveListeningRules(mergedRules);
+  const handleImportData = async () => {
+    const result = await importAllData();
+    if (result && !result.cancelled) {
+      await syncAllState();
+    }
+    return result;
+  };
 
-    if (autoEnableApp && !allowedPackages.includes(packageName)) {
-      const nextPackages = [...allowedPackages, packageName];
-      setAllowedPackages(nextPackages);
-      saveAllowedPackages(nextPackages);
+  const handleTogglePackage = (packageName) => {
+    triggerLayoutEase();
+    setAllowedPackages((prev) => {
+      const exists = prev.includes(packageName);
+      const next = exists
+        ? prev.filter((pkg) => pkg !== packageName)
+        : [...prev, packageName];
+      saveAllowedPackages(next);
+      return next;
+    });
+  };
+
+  const handleSaveRule = (rule, autoEnableApp) => {
+    triggerLayoutEase();
+    setListeningRules((prev) => {
+      const exists = prev.some((r) => r.id === rule.id);
+      const nextRaw = exists
+        ? prev.map((r) => (r.id === rule.id ? rule : r))
+        : [...prev, rule];
+      const { rules: next } = normalizeListeningRules(nextRaw);
+      saveListeningRules(next);
+      return next;
+    });
+
+    if (autoEnableApp && rule.packageName) {
+      setAllowedPackages((prev) => {
+        if (prev.includes(rule.packageName)) {
+          return prev;
+        }
+        const nextPackages = [...prev, rule.packageName];
+        saveAllowedPackages(nextPackages);
+        return nextPackages;
+      });
     }
   };
 
+  const handleToggleRule = (ruleId) => {
+    triggerLayoutEase();
+    setListeningRules((prev) => {
+      const next = prev.map((r) =>
+        r.id === ruleId ? { ...r, enabled: !r.enabled } : r
+      );
+      saveListeningRules(next);
+      return next;
+    });
+  };
+
+  const handleDeleteRule = (ruleId) => {
+    triggerLayoutEase();
+    setListeningRules((prev) => {
+      const next = prev.filter((r) => r.id !== ruleId);
+      saveListeningRules(next);
+      return next;
+    });
+  };
+
+  const handleAddCustomExtractor = (rawExtractor) => {
+    const clean = String(rawExtractor || '').trim();
+    if (!clean) {
+      return;
+    }
+    const reserved = new Set([
+      'all',
+      'rs',
+      'rs.',
+      'inr',
+      'inr.',
+      '₹',
+      'inr_symbol',
+      'off',
+      'none',
+    ]);
+    if (reserved.has(clean.toLowerCase())) {
+      return;
+    }
+    setCustomExtractors((prev) => {
+      if (prev.some((x) => x.toLowerCase() === clean.toLowerCase())) {
+        return prev;
+      }
+      const next = [...prev, clean];
+      saveCustomExtractors(next);
+      return next;
+    });
+  };
+
+  const handleRemoveCustomExtractor = (value) => {
+    const targetLower = String(value || '').trim().toLowerCase();
+    setCustomExtractors((prev) => {
+      const next = prev.filter((x) => x.toLowerCase() !== targetLower);
+      saveCustomExtractors(next);
+      return next;
+    });
+  };
+
+  const adjustSplitAmount = async (target, deltaAmount) => {
+    const updatedTotal = Math.max(
+      0,
+      Number(((Number(target.totalAmount) || 0) + deltaAmount).toFixed(2))
+    );
+    const count = Math.max(target.participants?.length || 1, 1);
+    const perPerson = Number((updatedTotal / count).toFixed(2));
+    const updatedParticipants = (target.participants || []).map((p, idx) => ({
+      ...p,
+      share:
+        idx === count - 1
+          ? Number((updatedTotal - perPerson * (count - 1)).toFixed(2))
+          : perPerson,
+    }));
+    const allPaid =
+      updatedParticipants.length > 0 &&
+      updatedParticipants.every((p) => p.paid);
+
+    await saveEncryptedSplit({
+      ...target,
+      totalAmount: updatedTotal,
+      participants: updatedParticipants,
+      settled: deltaAmount > 0 ? false : allPaid,
+    });
+  };
+
   const handleSaveExpense = async (payload) => {
+    const existingExpense = payload.id
+      ? expenses.find((e) => e.id === payload.id)
+      : null;
     let splitId = null;
 
     if (payload.isSplit && payload.splitConfig) {
-      if (payload.splitConfig.mode === 'existing') {
+      if (payload.splitConfig.mode === 'linked') {
+        splitId = payload.splitConfig.splitId;
+        const target = splits.find((s) => s.id === splitId);
+        if (target && existingExpense) {
+          const delta = payload.amount - (Number(existingExpense.amount) || 0);
+          if (Math.abs(delta) > 0.001) {
+            await adjustSplitAmount(target, delta);
+          }
+        }
+      } else if (payload.splitConfig.mode === 'existing') {
         const target = splits.find(
           (s) => s.id === payload.splitConfig.splitId
         );
         if (target) {
           splitId = target.id;
-          const updatedTotal = Number(
-            ((Number(target.totalAmount) || 0) + payload.amount).toFixed(2)
-          );
-          const count = Math.max(target.participants?.length || 1, 1);
-          const perPerson = Number((updatedTotal / count).toFixed(2));
-          const updatedParticipants = (target.participants || []).map(
-            (p, idx) => ({
-              ...p,
-              share:
-                idx === count - 1
-                  ? Number((updatedTotal - perPerson * (count - 1)).toFixed(2))
-                  : perPerson,
-            })
-          );
-          await saveEncryptedSplit({
-            ...target,
-            totalAmount: updatedTotal,
-            participants: updatedParticipants,
-            settled: false,
-          });
+          const isSameSplit = existingExpense?.splitId === target.id;
+          const delta = isSameSplit
+            ? payload.amount - (Number(existingExpense.amount) || 0)
+            : payload.amount;
+          if (Math.abs(delta) > 0.001) {
+            await adjustSplitAmount(target, delta);
+          }
         }
       } else {
         const allNames = [
@@ -359,7 +532,7 @@ export default function App() {
         ];
         const perPerson = Number((payload.amount / allNames.length).toFixed(2));
         const participants = allNames.map((name, idx) => ({
-          id: `p-${idx}-${Date.now()}`,
+          id: createUniqueId('p'),
           name,
           share:
             idx === allNames.length - 1
@@ -374,10 +547,10 @@ export default function App() {
           title:
             payload.merchant ||
             payload.note ||
-            `${payload.category} (${payload.subcategory})`,
+            `${payload.categories?.[0] || payload.category}${payload.subcategory ? ` (${payload.subcategory})` : ''}`,
           totalAmount: payload.amount,
           paidBy: 'You',
-          category: payload.category,
+          category: payload.categories?.[0] || payload.category,
           subcategory: payload.subcategory,
           participants,
           settled: false,
@@ -386,10 +559,23 @@ export default function App() {
       }
     }
 
+    if (
+      existingExpense?.isSplit &&
+      existingExpense?.splitId &&
+      splitId !== existingExpense.splitId
+    ) {
+      const prevSplit = splits.find((s) => s.id === existingExpense.splitId);
+      const prevAmt = Number(existingExpense.amount) || 0;
+      if (prevSplit && prevAmt > 0) {
+        await adjustSplitAmount(prevSplit, -prevAmt);
+      }
+    }
+
     await saveEncryptedExpense({
       id: payload.id,
       amount: payload.amount,
       category: payload.category,
+      categories: payload.categories,
       subcategory: payload.subcategory,
       merchant: payload.merchant,
       note: payload.note,
@@ -402,33 +588,64 @@ export default function App() {
 
     setExpenseDraft(null);
     setVaultStatus(getVaultStatus());
-    await loadUnlockedData();
+    const { pendingCount } = await loadUnlockedData();
+    if (returnToListenersAfterPrompt) {
+      setReturnToListenersAfterPrompt(false);
+      setListenersTab(pendingCount > 0 ? 'pending' : 'added');
+      setListenersVisible(true);
+    }
   };
 
   const handleIgnorePendingNotification = async (notificationId) => {
     triggerLayoutEase();
-    await updateNotificationExpenseStatus(notificationId, 'ignored');
-    setExpenseDraft(null);
-    await loadUnlockedData();
+    await deleteStoredNotification(notificationId);
+    const wasPromptingIgnored =
+      expenseDraft?.sourceNotificationId === notificationId;
+    if (wasPromptingIgnored) {
+      setExpenseDraft(null);
+    }
+    setVaultStatus(getVaultStatus());
+    const { pendingCount } = await loadUnlockedData();
+    if (wasPromptingIgnored && returnToListenersAfterPrompt) {
+      setReturnToListenersAfterPrompt(false);
+      setListenersTab(pendingCount > 0 ? 'pending' : 'added');
+      setListenersVisible(true);
+    }
   };
 
   const handleClearAllPending = async () => {
     triggerLayoutEase();
     await Promise.all(
-      pendingNotifications.map((n) =>
-        updateNotificationExpenseStatus(n.id, 'ignored')
-      )
+      pendingNotifications.map((n) => deleteStoredNotification(n.id))
     );
+    setVaultStatus(getVaultStatus());
     await loadUnlockedData();
   };
 
   const handleDeleteExpense = async (id) => {
+    const targetExpense = expenses.find((item) => item.id === id);
     await deleteEncryptedExpense(id);
+    if (targetExpense?.isSplit && targetExpense?.splitId) {
+      const linkedSplit = splits.find((s) => s.id === targetExpense.splitId);
+      const amt = Number(targetExpense.amount) || 0;
+      if (linkedSplit && amt > 0) {
+        await adjustSplitAmount(linkedSplit, -amt);
+      }
+    }
     setExpenses((prev) => prev.filter((item) => item.id !== id));
     setVaultStatus(getVaultStatus());
+    if (targetExpense?.isSplit && targetExpense?.splitId) {
+      await loadUnlockedData();
+    }
   };
 
   const handleCreateSplit = async (splitPayload) => {
+    await saveEncryptedSplit(splitPayload);
+    setVaultStatus(getVaultStatus());
+    await loadUnlockedData();
+  };
+
+  const handleUpdateSplit = async (splitPayload) => {
     await saveEncryptedSplit(splitPayload);
     setVaultStatus(getVaultStatus());
     await loadUnlockedData();
@@ -439,7 +656,8 @@ export default function App() {
     const nextParticipants = (split.participants || []).map((p) =>
       p.id === participantId ? { ...p, paid: !p.paid } : p
     );
-    const allPaid = nextParticipants.every((p) => p.paid);
+    const allPaid =
+      nextParticipants.length > 0 && nextParticipants.every((p) => p.paid);
     await saveEncryptedSplit({
       ...split,
       participants: nextParticipants,
@@ -450,6 +668,25 @@ export default function App() {
 
   const handleDeleteSplit = async (id) => {
     await deleteEncryptedSplit(id);
+    const affectedExpenses = expenses.filter((item) => item.splitId === id);
+    if (affectedExpenses.length > 0) {
+      await Promise.all(
+        affectedExpenses.map((item) =>
+          saveEncryptedExpense({
+            ...item,
+            isSplit: false,
+            splitId: null,
+          })
+        )
+      );
+      setExpenses((prev) =>
+        prev.map((item) =>
+          item.splitId === id
+            ? { ...item, isSplit: false, splitId: null }
+            : item
+        )
+      );
+    }
     setSplits((prev) => prev.filter((item) => item.id !== id));
     setVaultStatus(getVaultStatus());
   };
@@ -457,13 +694,16 @@ export default function App() {
   const handleClearHistory = async () => {
     await clearStoredNotifications();
     setPendingNotifications([]);
+    setAddedNotifications([]);
     setVaultStatus(getVaultStatus());
   };
 
   const openAddManualExpense = () => {
+    setReturnToListenersAfterPrompt(false);
     setExpenseDraft({
       amount: '',
       category: 'Meal',
+      categories: ['Meal'],
       subcategory: 'Lunch',
       merchant: '',
       note: '',
@@ -471,7 +711,49 @@ export default function App() {
       sourceNotificationId: null,
       spentAt: Date.now(),
       isSplit: false,
+      splitId: null,
     });
+  };
+
+  const openEditExpense = (expense) => {
+    setReturnToListenersAfterPrompt(false);
+    setExpenseDraft({
+      expenseId: expense.id,
+      amount: expense.amount,
+      category: expense.category || 'Meal',
+      categories:
+        Array.isArray(expense.categories) && expense.categories.length > 0
+          ? expense.categories
+          : undefined,
+      subcategory: expense.subcategory || '',
+      merchant: expense.merchant || '',
+      note: expense.note || '',
+      sourceApp: expense.sourceApp || 'Manual',
+      sourceNotificationId: expense.sourceNotificationId || null,
+      spentAt: expense.spentAt || Date.now(),
+      isSplit: Boolean(expense.isSplit),
+      splitId: expense.splitId || null,
+    });
+  };
+
+  const handleOpenListeners = () => {
+    setListenersTab(pendingNotifications.length > 0 ? 'pending' : 'added');
+    setListenersVisible(true);
+  };
+
+  const handleCloseExpensePrompt = () => {
+    setExpenseDraft(null);
+    if (returnToListenersAfterPrompt) {
+      setReturnToListenersAfterPrompt(false);
+      setListenersTab(pendingNotifications.length > 0 ? 'pending' : 'added');
+      setListenersVisible(true);
+    }
+  };
+
+  const handleTrackFromListeners = (notif) => {
+    setReturnToListenersAfterPrompt(true);
+    setListenersVisible(false);
+    setExpenseDraft(buildDraftFromNotification(notif));
   };
 
   return (
@@ -491,30 +773,28 @@ export default function App() {
           </Text>
           {nativeAvailable && vaultStatus.unlocked ? (
             <View style={styles.topRightActions}>
-              {pendingNotifications.length > 0 ? (
-                <Pressable
-                  onPress={() => setSettingsVisible(true)}
-                  style={({ pressed }) => [
-                    styles.unreviewedCountPill,
-                    pressed && styles.btnPressed,
-                  ]}
-                  accessibilityLabel={`${pendingNotifications.length} unreviewed expenses`}
-                >
-                  <Text style={styles.unreviewedCountText}>
-                    {pendingNotifications.length}
-                  </Text>
-                </Pressable>
-              ) : null}
-
               <Pressable
-                onPress={() => setAppsModalVisible(true)}
+                onPress={handleOpenListeners}
                 style={({ pressed }) => [
-                  styles.topAppsBtn,
+                  styles.unreviewedCountPill,
                   pressed && styles.btnPressed,
                 ]}
-                accessibilityLabel="Monitored Apps"
+                accessibilityLabel={`${pendingNotifications.length} pending notifications`}
               >
-                <AppsGridIcon color={PASTEL_THEME.ink} size={22} />
+                <Text style={styles.unreviewedCountText}>
+                  {pendingNotifications.length}
+                </Text>
+              </Pressable>
+
+              <Pressable
+                onPress={openAddManualExpense}
+                style={({ pressed }) => [
+                  styles.topAddBtn,
+                  pressed && styles.btnPressed,
+                ]}
+                accessibilityLabel="Add Expense"
+              >
+                <PlusIcon color={PASTEL_THEME.ink} size={20} />
               </Pressable>
             </View>
           ) : null}
@@ -559,6 +839,7 @@ export default function App() {
           configured={vaultStatus.configured}
           storedCount={vaultStatus.storedCount}
           onSetup={handleSetupPin}
+          onSkipPin={handleSetupWithoutPin}
           onUnlock={handleUnlockApp}
           onResetVault={handleResetAppData}
         />
@@ -583,12 +864,14 @@ export default function App() {
             {activeTab === 'expenses' ? (
               <ExpensesTab
                 expenses={expenses}
+                onEditExpense={openEditExpense}
                 onDeleteExpense={handleDeleteExpense}
               />
             ) : (
               <SplitsTab
                 splits={splits}
                 onCreateSplit={handleCreateSplit}
+                onUpdateSplit={handleUpdateSplit}
                 onToggleParticipantPaid={handleToggleParticipantPaid}
                 onDeleteSplit={handleDeleteSplit}
                 onOpenPaymentApp={openExternalApp}
@@ -598,14 +881,14 @@ export default function App() {
 
           <View style={styles.bottomDock}>
             <Pressable
-              onPress={openAddManualExpense}
+              onPress={() => setAppsModalVisible(true)}
               style={({ pressed }) => [
-                styles.bottomAddBtn,
+                styles.bottomAppsBtn,
                 pressed && styles.btnPressed,
               ]}
-              accessibilityLabel="Add Expense"
+              accessibilityLabel="Monitored Apps"
             >
-              <PlusIcon color={PASTEL_THEME.ink} size={20} />
+              <AppsGridIcon color={PASTEL_THEME.ink} size={20} />
             </Pressable>
 
             <View
@@ -627,7 +910,7 @@ export default function App() {
 
               {[
                 { key: 'expenses', label: 'Expenses' },
-                { key: 'splits', label: `Splits (${splits.length})` },
+                { key: 'splits', label: 'Splits' },
               ].map((tab) => {
                 const active = activeTab === tab.key;
                 return (
@@ -665,7 +948,8 @@ export default function App() {
         visible={expenseDraft != null && vaultStatus.unlocked}
         draft={expenseDraft}
         existingSplits={splits.filter((s) => !s.settled)}
-        onClose={() => setExpenseDraft(null)}
+        allSplits={splits}
+        onClose={handleCloseExpensePrompt}
         onIgnoreNotification={handleIgnorePendingNotification}
         onSaveExpense={handleSaveExpense}
       />
@@ -679,28 +963,44 @@ export default function App() {
         onTogglePackage={handleTogglePackage}
       />
 
+      <ListenersModal
+        visible={listenersVisible}
+        activeTab={listenersTab}
+        onTabChange={setListenersTab}
+        pendingNotifications={pendingNotifications}
+        addedNotifications={addedNotifications}
+        onClose={() => setListenersVisible(false)}
+        onTrackExpenseFromNotification={handleTrackFromListeners}
+        onIgnorePendingNotification={handleIgnorePendingNotification}
+        onClearAllPending={handleClearAllPending}
+      />
+
       <AppSettingsModal
         visible={settingsVisible}
         apps={installedApps}
         allowedPackages={allowedPackages}
         appsByPackage={appsByPackage}
-        pendingNotifications={pendingNotifications}
         listeningRules={listeningRules}
+        customExtractors={customExtractors}
         listenerEnabled={listenerEnabled}
         overlayEnabled={overlayEnabled}
+        pinEnabled={Boolean(vaultStatus.pinEnabled)}
         onClose={() => setSettingsVisible(false)}
         onOpenListenerSettings={openNotificationListenerSettings}
         onOpenOverlaySettings={openOverlaySettings}
-        onTrackExpenseFromNotification={(notif) =>
-          setExpenseDraft(buildDraftFromNotification(notif))
-        }
-        onIgnorePendingNotification={handleIgnorePendingNotification}
-        onClearAllPending={handleClearAllPending}
-        onSaveRulesForApp={handleSaveRulesForApp}
+        onSaveRule={handleSaveRule}
+        onToggleRule={handleToggleRule}
+        onDeleteRule={handleDeleteRule}
+        onAddCustomExtractor={handleAddCustomExtractor}
+        onRemoveCustomExtractor={handleRemoveCustomExtractor}
+        onCreatePin={handleCreatePinInSettings}
         onChangePassphrase={changeVaultPassphrase}
+        onRemovePin={handleRemovePinInSettings}
         onClearHistory={handleClearHistory}
         onLockApp={handleLockApp}
         onResetAppData={handleResetAppData}
+        onExportData={handleExportData}
+        onImportData={handleImportData}
       />
     </View>
   );
@@ -766,7 +1066,7 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     fontVariant: ['tabular-nums'],
   },
-  topAppsBtn: {
+  topAddBtn: {
     width: 44,
     height: 44,
     borderRadius: 15,
@@ -824,7 +1124,7 @@ const styles = StyleSheet.create({
     marginTop: 6,
     marginBottom: 14,
   },
-  bottomAddBtn: {
+  bottomAppsBtn: {
     width: 44,
     height: 44,
     borderRadius: 16,
