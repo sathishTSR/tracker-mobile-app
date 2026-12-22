@@ -3,8 +3,10 @@ import {
   ActivityIndicator,
   Keyboard,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
+  StatusBar as RNStatusBar,
   StyleSheet,
   Switch,
   Text,
@@ -12,15 +14,23 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
-import { RULE_PRESETS } from '../constants/categories';
+import { formatINR, RULE_PRESETS } from '../constants/categories';
 import { PASTEL_THEME } from '../constants/theme';
 import { triggerLayoutEase } from '../utils/animations';
-import { createUniqueId } from '../utils/formatters';
+import { createUniqueId, formatFullTimestamp } from '../utils/formatters';
 import { scrollInputIntoView, useKeyboardHeight } from '../utils/keyboard';
 import { CloseButton } from './CloseButton';
 import { CheckIcon, ChevronIcon, PencilIcon, TrashIcon } from './Icons';
+import { PopupHelperSection } from './PopupHelperSection';
 import { SmoothBottomSheetModal } from './SmoothBottomSheetModal';
 import { ThemedConfirmModal } from './ThemedConfirmModal';
+
+const SECTION_TITLES = {
+  rules: 'Rules',
+  popup: 'Popup',
+  backup: 'Backup',
+  pin: 'PIN',
+};
 
 const BUILTIN_EXTRACTOR_OPTIONS = [
   { value: 'all', label: 'All (Rs. / INR / ₹)' },
@@ -30,6 +40,45 @@ const BUILTIN_EXTRACTOR_OPTIONS = [
   { value: 'off', label: 'Off' },
 ];
 
+const SUGGESTED_KEYWORDS = [
+  'debited',
+  'spent',
+  'paid',
+  'sent',
+  'withdrawn',
+  'purchase',
+  'charged',
+  'upi',
+  'rs',
+  'inr',
+  '₹',
+];
+
+function extractRulePrefillFromNotification(notif) {
+  const title = String(notif?.title || '').trim();
+  const body = String(notif?.text || notif?.subText || '').trim();
+  const combined = `${title} ${body}`.toLowerCase();
+
+  const matchedKeywords = SUGGESTED_KEYWORDS.filter((kw) =>
+    combined.includes(kw)
+  ).slice(0, 3);
+
+  const appName = String(notif?.appName || notif?.packageName || 'App').trim();
+  const ruleLabel = title
+    ? `${appName} • ${title.slice(0, 22)}${title.length > 22 ? '…' : ''}`
+    : appName;
+
+  return {
+    packageName: notif?.packageName || '',
+    ruleName: ruleLabel,
+    senderKeywords: title ? [title] : [],
+    messageKeywords: matchedKeywords.length > 0 ? matchedKeywords : ['debited'],
+    title,
+    body,
+    appName,
+  };
+}
+
 export function AppSettingsModal({
   visible,
   apps,
@@ -37,12 +86,15 @@ export function AppSettingsModal({
   appsByPackage,
   listeningRules,
   customExtractors,
+  recentNotifications = [],
   listenerEnabled,
   overlayEnabled,
   pinEnabled,
   onClose,
   onOpenListenerSettings,
   onOpenOverlaySettings,
+  onOpenAppInfoSettings,
+  onOpenInstructions,
   onSaveRule,
   onToggleRule,
   onDeleteRule,
@@ -57,7 +109,7 @@ export function AppSettingsModal({
   onExportData,
   onImportData,
 }) {
-  const [innerTab, setInnerTab] = useState('rules');
+  const [activeSection, setActiveSection] = useState(null);
 
   const [ruleEditorVisible, setRuleEditorVisible] = useState(false);
   const [editingRuleId, setEditingRuleId] = useState(null);
@@ -85,6 +137,7 @@ export function AppSettingsModal({
   const [customExtractorInput, setCustomExtractorInput] = useState('');
   const [autoPrompt, setAutoPrompt] = useState(true);
   const [includeSilent, setIncludeSilent] = useState(true);
+  const [sourceNotificationRef, setSourceNotificationRef] = useState(null);
 
   const [currentPin, setCurrentPin] = useState('');
   const [newPin, setNewPin] = useState('');
@@ -196,10 +249,41 @@ export function AppSettingsModal({
     setCustomExtractorInput('');
     setAutoPrompt(true);
     setIncludeSilent(true);
+    setSourceNotificationRef(null);
   };
 
   const handleOpenNewRule = () => {
     resetRuleForm();
+    setRuleEditorVisible(true);
+  };
+
+  const applyNotificationToRuleForm = (notif) => {
+    const prefill = extractRulePrefillFromNotification(notif);
+    if (prefill.packageName) {
+      setSelectedRuleAppPkg(prefill.packageName);
+    }
+    setAppDropdownOpen(false);
+    setAppSearchQuery('');
+    setRuleName(prefill.ruleName);
+    setSenderList(prefill.senderKeywords);
+    setSenderDraft('');
+    setMessageInput(prefill.messageKeywords.join(', '));
+    setMatchMode('all');
+    setAmountExtractor('all');
+    setCustomExtractorInput('');
+    setAutoPrompt(true);
+    setIncludeSilent(true);
+    setSourceNotificationRef({
+      appName: prefill.appName,
+      title: prefill.title,
+      body: prefill.body,
+      detectedAmount: notif?.detectedAmount,
+    });
+  };
+
+  const handleCreateRuleFromNotification = (notif) => {
+    setEditingRuleId(null);
+    applyNotificationToRuleForm(notif);
     setRuleEditorVisible(true);
   };
 
@@ -239,6 +323,7 @@ export function AppSettingsModal({
     setCustomExtractorInput('');
     setAutoPrompt(rule.autoPrompt !== false);
     setIncludeSilent(rule.includeSilent !== false);
+    setSourceNotificationRef(null);
     setRuleEditorVisible(true);
   };
 
@@ -447,51 +532,132 @@ export function AppSettingsModal({
     }
   };
 
+  const handleCloseSettings = () => {
+    setActiveSection(null);
+    onClose?.();
+  };
+
+  const handleBackToMenu = () => {
+    triggerLayoutEase();
+    setActiveSection(null);
+  };
+
+  const handleSelectSection = (key) => {
+    if (key === 'instructions') {
+      onOpenInstructions?.();
+      return;
+    }
+    triggerLayoutEase();
+    setActiveSection(key);
+  };
+
+  const menuItems = [
+    {
+      key: 'rules',
+      label: 'Rules',
+      subtitle: 'Permissions, keyword matching & recent alerts',
+    },
+    {
+      key: 'popup',
+      label: 'Popup',
+      subtitle: 'Place & confirm where the notification bubble appears',
+    },
+    {
+      key: 'backup',
+      label: 'Backup',
+      subtitle: 'Export or import your SQLite vault backup',
+    },
+    {
+      key: 'pin',
+      label: 'PIN',
+      subtitle: pinEnabled
+        ? 'App lock active — change or remove PIN'
+        : 'Add an optional PIN to lock your data',
+    },
+    {
+      key: 'instructions',
+      label: 'Instructions',
+      subtitle: 'Visual setup guide & restricted settings help',
+    },
+  ];
+
   return (
     <>
       <SmoothBottomSheetModal
         visible={visible}
-        onClose={onClose}
+        onClose={() => {
+          if (activeSection) {
+            handleBackToMenu();
+          } else {
+            handleCloseSettings();
+          }
+        }}
+        fullScreen
         sheetStyle={styles.sheet}
       >
         <View style={styles.header}>
-          <View style={styles.headerTitleRow}>
-            <Text style={styles.title}>Settings</Text>
-            <View style={styles.versionPill}>
-              <Text style={styles.versionPillText}>alpha 1.0.0</Text>
+          {activeSection ? (
+            <Pressable
+              onPress={handleBackToMenu}
+              style={({ pressed }) => [
+                styles.backHeaderBtn,
+                pressed && styles.btnPressed,
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel="Back to Settings"
+            >
+              <ChevronIcon
+                direction="left"
+                size={18}
+                color={PASTEL_THEME.textPrimary}
+              />
+              <Text style={styles.title}>
+                {SECTION_TITLES[activeSection] || 'Settings'}
+              </Text>
+            </Pressable>
+          ) : (
+            <View style={styles.headerTitleRow}>
+              <Text style={styles.title}>Settings</Text>
+              <View style={styles.versionPill}>
+                <Text style={styles.versionPillText}>alpha 1.0.0</Text>
+              </View>
             </View>
-          </View>
-          <CloseButton onPress={onClose} />
+          )}
+          <CloseButton onPress={handleCloseSettings} />
         </View>
 
-        <View style={styles.tabsRow}>
-          {[
-            { key: 'rules', label: 'Rules' },
-            { key: 'backup', label: 'Backup' },
-            { key: 'pin', label: 'PIN' },
-          ].map((t) => {
-            const active = innerTab === t.key;
-            return (
+        {!activeSection ? (
+          <ScrollView
+            style={styles.flexBody}
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={styles.menuListContainer}
+          >
+            {menuItems.map((item) => (
               <Pressable
-                key={t.key}
-                onPress={() => {
-                  triggerLayoutEase();
-                  setInnerTab(t.key);
-                }}
-                style={[styles.tabPill, active && styles.tabPillActive]}
+                key={item.key}
+                onPress={() => handleSelectSection(item.key)}
+                style={({ pressed }) => [
+                  styles.menuRow,
+                  pressed && styles.menuRowPressed,
+                ]}
+                accessibilityRole="button"
+                accessibilityLabel={item.label}
               >
-                <Text
-                  style={[styles.tabText, active && styles.tabTextActive]}
-                  numberOfLines={1}
-                >
-                  {t.label}
-                </Text>
+                <View style={styles.menuRowTextCol}>
+                  <Text style={styles.menuRowTitle}>{item.label}</Text>
+                  <Text style={styles.menuRowSubtitle} numberOfLines={1}>
+                    {item.subtitle}
+                  </Text>
+                </View>
+                <ChevronIcon
+                  direction="right"
+                  size={16}
+                  color={PASTEL_THEME.textMuted}
+                />
               </Pressable>
-            );
-          })}
-        </View>
-
-        {innerTab === 'rules' ? (
+            ))}
+          </ScrollView>
+        ) : activeSection === 'rules' ? (
           <View style={styles.flexBody}>
             <View style={styles.permHeaderRow}>
               <Pressable
@@ -544,6 +710,28 @@ export function AppSettingsModal({
                 </Text>
               </Pressable>
             </View>
+
+            {!listenerEnabled || !overlayEnabled ? (
+              <View style={styles.restrictedHelperCard}>
+                <View style={styles.restrictedHelperTextWrap}>
+                  <Text style={styles.restrictedHelperTitle}>
+                    Restricted Setting Blocked?
+                  </Text>
+                  <Text style={styles.restrictedHelperBody}>
+                    For sideloaded APKs: open App Info → tap ⋮ (top right) → Allow restricted settings.
+                  </Text>
+                </View>
+                <Pressable
+                  onPress={onOpenAppInfoSettings}
+                  style={({ pressed }) => [
+                    styles.restrictedHelperBtn,
+                    pressed && styles.btnPressed,
+                  ]}
+                >
+                  <Text style={styles.restrictedHelperBtnText}>App Info</Text>
+                </Pressable>
+              </View>
+            ) : null}
 
             <ScrollView
               ref={rulesScrollRef}
@@ -650,9 +838,78 @@ export function AppSettingsModal({
                   );
                 })
               )}
+
+              <View style={styles.recentNotifsSection}>
+                <View style={styles.missedHeaderRow}>
+                  <Text style={styles.sectionHeading}>
+                    Recent Notifications (Last 10)
+                  </Text>
+                </View>
+                <Text style={styles.recentNotifsHint}>
+                  Tap any notification below to pre-fill and edit a rule from it.
+                </Text>
+
+                {recentNotifications.length === 0 ? (
+                  <Text style={styles.emptyRulesText}>
+                    No recent notifications stored yet. Enable monitored apps from the bottom-left grid to capture alerts.
+                  </Text>
+                ) : (
+                  recentNotifications.slice(0, 10).map((notif) => {
+                    const appLabel =
+                      notif.appName || notif.packageName || 'Notification';
+                    const bodyText =
+                      notif.text || notif.subText || '(No notification body)';
+                    return (
+                      <Pressable
+                        key={notif.id}
+                        onPress={() => handleCreateRuleFromNotification(notif)}
+                        style={({ pressed }) => [
+                          styles.recentNotifCard,
+                          pressed && styles.btnPressed,
+                        ]}
+                      >
+                        <View style={styles.recentNotifTop}>
+                          <View style={styles.recentNotifMeta}>
+                            <Text style={styles.recentNotifApp} numberOfLines={1}>
+                              {appLabel}
+                            </Text>
+                            <Text style={styles.recentNotifTime}>
+                              {formatFullTimestamp(notif.postTime)}
+                            </Text>
+                          </View>
+                          <View style={styles.recentNotifRight}>
+                            {notif.detectedAmount != null ? (
+                              <Text style={styles.recentNotifAmount}>
+                                {formatINR(notif.detectedAmount)}
+                              </Text>
+                            ) : null}
+                            <View style={styles.useNotifPill}>
+                              <Text style={styles.useNotifPillText}>+ Rule</Text>
+                            </View>
+                          </View>
+                        </View>
+                        {notif.title ? (
+                          <Text style={styles.recentNotifTitle} numberOfLines={1}>
+                            {notif.title}
+                          </Text>
+                        ) : null}
+                        <Text style={styles.recentNotifBody} numberOfLines={2}>
+                          {bodyText}
+                        </Text>
+                      </Pressable>
+                    );
+                  })
+                )}
+              </View>
             </ScrollView>
           </View>
-        ) : innerTab === 'backup' ? (
+        ) : activeSection === 'popup' ? (
+          <PopupHelperSection
+            overlayEnabled={overlayEnabled}
+            onOpenOverlaySettings={onOpenOverlaySettings}
+            onOpenAppInfoSettings={onOpenAppInfoSettings}
+          />
+        ) : activeSection === 'backup' ? (
           <ScrollView
             style={styles.flexBody}
             showsVerticalScrollIndicator={false}
@@ -783,7 +1040,7 @@ export function AppSettingsModal({
 
                 <Pressable
                   onPress={() => {
-                    onClose();
+                    handleCloseSettings();
                     onLockApp();
                   }}
                   style={styles.secondaryBtn}
@@ -896,6 +1153,61 @@ export function AppSettingsModal({
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={{ paddingBottom: 12 }}
         >
+          {sourceNotificationRef ? (
+            <View style={styles.notifRefBox}>
+              <View style={styles.notifRefHeader}>
+                <Text style={styles.notifRefApp}>
+                  From: {sourceNotificationRef.appName}
+                </Text>
+                {sourceNotificationRef.detectedAmount != null ? (
+                  <Text style={styles.recentNotifAmount}>
+                    {formatINR(sourceNotificationRef.detectedAmount)}
+                  </Text>
+                ) : null}
+              </View>
+              {sourceNotificationRef.title ? (
+                <Text style={styles.notifRefTitle}>
+                  {sourceNotificationRef.title}
+                </Text>
+              ) : null}
+              {sourceNotificationRef.body ? (
+                <Text style={styles.notifRefBody} numberOfLines={3}>
+                  {sourceNotificationRef.body}
+                </Text>
+              ) : null}
+            </View>
+          ) : null}
+
+          {recentNotifications.length > 0 ? (
+            <>
+              <Text style={styles.label}>
+                Fill from Recent Notification (Last 10)
+              </Text>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.recentRefStrip}
+              >
+                {recentNotifications.slice(0, 10).map((notif) => {
+                  const chipTitle =
+                    notif.title || notif.appName || 'Notification';
+                  return (
+                    <Pressable
+                      key={notif.id}
+                      onPress={() => applyNotificationToRuleForm(notif)}
+                      style={styles.presetPill}
+                    >
+                      <Text style={styles.presetText} numberOfLines={1}>
+                        {chipTitle.slice(0, 26)}
+                        {chipTitle.length > 26 ? '…' : ''}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            </>
+          ) : null}
+
           <Text style={styles.label}>Target App</Text>
           <Pressable
             ref={appTriggerRef}
@@ -1206,6 +1518,28 @@ export function AppSettingsModal({
               autoCorrect={false}
               style={styles.dropdownSearchInput}
             />
+            {!listenerEnabled || !overlayEnabled ? (
+              <View style={styles.restrictedHelperCard}>
+                <View style={styles.restrictedHelperTextWrap}>
+                  <Text style={styles.restrictedHelperTitle}>
+                    Restricted Setting Blocked?
+                  </Text>
+                  <Text style={styles.restrictedHelperBody}>
+                    For sideloaded APKs: open App Info → tap ⋮ (top right) → Allow restricted settings.
+                  </Text>
+                </View>
+                <Pressable
+                  onPress={onOpenAppInfoSettings}
+                  style={({ pressed }) => [
+                    styles.restrictedHelperBtn,
+                    pressed && styles.btnPressed,
+                  ]}
+                >
+                  <Text style={styles.restrictedHelperBtnText}>App Info</Text>
+                </Pressable>
+              </View>
+            ) : null}
+
             <ScrollView
               style={styles.dropdownList}
               showsVerticalScrollIndicator={false}
@@ -1247,6 +1581,69 @@ export function AppSettingsModal({
                   );
                 })
               )}
+
+              <View style={styles.recentNotifsSection}>
+                <View style={styles.missedHeaderRow}>
+                  <Text style={styles.sectionHeading}>
+                    Recent Notifications (Last 10)
+                  </Text>
+                </View>
+                <Text style={styles.recentNotifsHint}>
+                  Tap any notification below to pre-fill and edit a rule from it.
+                </Text>
+
+                {recentNotifications.length === 0 ? (
+                  <Text style={styles.emptyRulesText}>
+                    No recent notifications stored yet. Enable monitored apps from the bottom-left grid to capture alerts.
+                  </Text>
+                ) : (
+                  recentNotifications.slice(0, 10).map((notif) => {
+                    const appLabel =
+                      notif.appName || notif.packageName || 'Notification';
+                    const bodyText =
+                      notif.text || notif.subText || '(No notification body)';
+                    return (
+                      <Pressable
+                        key={notif.id}
+                        onPress={() => handleCreateRuleFromNotification(notif)}
+                        style={({ pressed }) => [
+                          styles.recentNotifCard,
+                          pressed && styles.btnPressed,
+                        ]}
+                      >
+                        <View style={styles.recentNotifTop}>
+                          <View style={styles.recentNotifMeta}>
+                            <Text style={styles.recentNotifApp} numberOfLines={1}>
+                              {appLabel}
+                            </Text>
+                            <Text style={styles.recentNotifTime}>
+                              {formatFullTimestamp(notif.postTime)}
+                            </Text>
+                          </View>
+                          <View style={styles.recentNotifRight}>
+                            {notif.detectedAmount != null ? (
+                              <Text style={styles.recentNotifAmount}>
+                                {formatINR(notif.detectedAmount)}
+                              </Text>
+                            ) : null}
+                            <View style={styles.useNotifPill}>
+                              <Text style={styles.useNotifPillText}>+ Rule</Text>
+                            </View>
+                          </View>
+                        </View>
+                        {notif.title ? (
+                          <Text style={styles.recentNotifTitle} numberOfLines={1}>
+                            {notif.title}
+                          </Text>
+                        ) : null}
+                        <Text style={styles.recentNotifBody} numberOfLines={2}>
+                          {bodyText}
+                        </Text>
+                      </Pressable>
+                    );
+                  })
+                )}
+              </View>
             </ScrollView>
           </View>
         </Pressable>
@@ -1266,7 +1663,7 @@ export function AppSettingsModal({
             await onClearHistory();
           } else if (action?.type === 'resetAll') {
             await onResetAppData();
-            onClose();
+            handleCloseSettings();
           }
         }}
       />
@@ -1274,24 +1671,25 @@ export function AppSettingsModal({
   );
 }
 
+const topPadding =
+  Platform.OS === 'android' ? (RNStatusBar.currentHeight || 24) + 12 : 56;
+
 const styles = StyleSheet.create({
   sheet: {
+    flex: 1,
     backgroundColor: PASTEL_THEME.bg,
-    borderTopLeftRadius: 26,
-    borderTopRightRadius: 26,
-    borderTopWidth: 1,
-    borderColor: PASTEL_THEME.border,
-    padding: 20,
-    height: '88%',
+    paddingHorizontal: 18,
+    paddingTop: topPadding,
+    paddingBottom: 16,
   },
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 12,
+    marginBottom: 14,
   },
   title: {
-    fontSize: 20,
+    fontSize: 22,
     fontWeight: '800',
     letterSpacing: -0.4,
     color: PASTEL_THEME.textPrimary,
@@ -1300,6 +1698,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
+  },
+  backHeaderBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingVertical: 4,
+    paddingRight: 10,
   },
   versionPill: {
     backgroundColor: PASTEL_THEME.surfaceAlt,
@@ -1314,31 +1719,37 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: PASTEL_THEME.textSecondary,
   },
-  tabsRow: {
+  menuListContainer: {
+    paddingTop: 4,
+    paddingBottom: 24,
+  },
+  menuRow: {
     flexDirection: 'row',
-    backgroundColor: PASTEL_THEME.surfaceAlt,
-    borderRadius: 14,
-    padding: 4,
-    marginBottom: 12,
-    gap: 4,
-  },
-  tabPill: {
-    flex: 1,
-    paddingVertical: 8,
-    borderRadius: 10,
     alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 18,
+    paddingHorizontal: 4,
+    borderBottomWidth: 1,
+    borderBottomColor: PASTEL_THEME.border,
   },
-  tabPillActive: {
-    backgroundColor: PASTEL_THEME.butter,
+  menuRowPressed: {
+    opacity: 0.65,
   },
-  tabText: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: PASTEL_THEME.textSecondary,
+  menuRowTextCol: {
+    flex: 1,
+    paddingRight: 12,
   },
-  tabTextActive: {
-    color: PASTEL_THEME.butterInk,
-    fontWeight: '800',
+  menuRowTitle: {
+    fontSize: 17,
+    fontWeight: '700',
+    color: PASTEL_THEME.textPrimary,
+    letterSpacing: -0.2,
+  },
+  menuRowSubtitle: {
+    fontSize: 12,
+    fontWeight: '500',
+    color: PASTEL_THEME.textMuted,
+    marginTop: 3,
   },
   flexBody: {
     flex: 1,
@@ -1870,5 +2281,147 @@ const styles = StyleSheet.create({
   },
   btnPressed: {
     opacity: 0.85,
+  },
+  restrictedHelperCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: PASTEL_THEME.butterSoft,
+    borderWidth: 1,
+    borderColor: PASTEL_THEME.butter,
+    borderRadius: 14,
+    padding: 12,
+    marginBottom: 12,
+    gap: 10,
+  },
+  restrictedHelperTextWrap: {
+    flex: 1,
+  },
+  restrictedHelperTitle: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: PASTEL_THEME.butterInk,
+    marginBottom: 2,
+  },
+  restrictedHelperBody: {
+    fontSize: 11,
+    lineHeight: 15,
+    color: PASTEL_THEME.textSecondary,
+  },
+  restrictedHelperBtn: {
+    backgroundColor: PASTEL_THEME.ink,
+    borderRadius: 10,
+    paddingHorizontal: 11,
+    paddingVertical: 8,
+  },
+  restrictedHelperBtnText: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: PASTEL_THEME.surface,
+  },
+  recentNotifsSection: {
+    marginTop: 14,
+  },
+  recentNotifsHint: {
+    fontSize: 12,
+    color: PASTEL_THEME.textSecondary,
+    marginBottom: 10,
+  },
+  recentNotifCard: {
+    backgroundColor: PASTEL_THEME.surface,
+    borderRadius: 14,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: PASTEL_THEME.border,
+    marginBottom: 8,
+  },
+  recentNotifTop: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 4,
+  },
+  recentNotifMeta: {
+    flex: 1,
+  },
+  recentNotifApp: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: PASTEL_THEME.textPrimary,
+  },
+  recentNotifTime: {
+    fontSize: 10,
+    color: PASTEL_THEME.textMuted,
+    marginTop: 1,
+  },
+  recentNotifRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  recentNotifAmount: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: PASTEL_THEME.mintDeep,
+    backgroundColor: PASTEL_THEME.mintSoft,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 999,
+  },
+  useNotifPill: {
+    backgroundColor: PASTEL_THEME.butterSoft,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 999,
+  },
+  useNotifPillText: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: PASTEL_THEME.butterInk,
+  },
+  recentNotifTitle: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: PASTEL_THEME.textPrimary,
+    marginBottom: 2,
+  },
+  recentNotifBody: {
+    fontSize: 11,
+    lineHeight: 16,
+    color: PASTEL_THEME.textSecondary,
+  },
+  notifRefBox: {
+    backgroundColor: PASTEL_THEME.surface,
+    borderWidth: 1,
+    borderColor: PASTEL_THEME.border,
+    borderRadius: 14,
+    padding: 12,
+    marginBottom: 12,
+  },
+  notifRefHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 4,
+  },
+  notifRefApp: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: PASTEL_THEME.mintDeep,
+  },
+  notifRefTitle: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: PASTEL_THEME.textPrimary,
+    marginBottom: 2,
+  },
+  notifRefBody: {
+    fontSize: 12,
+    lineHeight: 17,
+    color: PASTEL_THEME.textSecondary,
+  },
+  recentRefStrip: {
+    gap: 8,
+    paddingBottom: 12,
   },
 });

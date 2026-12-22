@@ -124,7 +124,16 @@ export function ChevronIcon({
 }) {
   const stroke = Math.max(1.8, size * 0.13);
   const arm = size * 0.42;
-  const isUp = direction === 'up';
+  const rotationMap = {
+    up: '-135deg',
+    down: '45deg',
+    right: '-45deg',
+    left: '135deg',
+  };
+  const marginTop =
+    direction === 'up' ? size * 0.12 : direction === 'down' ? -size * 0.12 : 0;
+  const marginLeft =
+    direction === 'left' ? size * 0.12 : direction === 'right' ? -size * 0.12 : 0;
   return (
     <View style={[styles.center, { width: size, height: size }]}>
       <View
@@ -135,8 +144,9 @@ export function ChevronIcon({
           borderBottomWidth: stroke,
           borderColor: color,
           borderBottomRightRadius: 1.5,
-          marginTop: isUp ? size * 0.12 : -size * 0.12,
-          transform: [{ rotate: isUp ? '-135deg' : '45deg' }],
+          marginTop,
+          marginLeft,
+          transform: [{ rotate: rotationMap[direction] || '45deg' }],
         }}
       />
     </View>

@@ -28,16 +28,19 @@ import {
   getAllowedPackages,
   getCustomExtractors,
   getDecryptedExpenses,
+  getDecryptedNotifications,
   getDecryptedSplits,
   getInstalledApps,
   getListeningRules,
   getPendingExpenseNotifications,
   getVaultStatus,
+  hasCompletedOnboarding,
   importAllData,
   isLegacyNativeModuleOnly,
   isNotificationListenerAvailable,
   isNotificationListenerEnabled,
   lockVault,
+  openAppInfoSettings,
   openExternalApp,
   openNotificationListenerSettings,
   openOverlaySettings,
@@ -48,6 +51,7 @@ import {
   setAllowedPackages as saveAllowedPackages,
   setCustomExtractors as saveCustomExtractors,
   setListeningRules as saveListeningRules,
+  setOnboardingCompleted,
   setupVaultPassphrase,
   setupVaultWithoutPassphrase,
   unlockVault,
@@ -58,8 +62,10 @@ import { ExpensePromptModal } from './src/components/ExpensePromptModal';
 import { ExpensesTab } from './src/components/ExpensesTab';
 import { AppsGridIcon, PlusIcon, SettingsIcon } from './src/components/Icons';
 import { ListenersModal } from './src/components/ListenersModal';
+import { OnboardingModal } from './src/components/OnboardingModal';
 import { SplitsTab } from './src/components/SplitsTab';
 import { VaultScreen } from './src/components/VaultScreen';
+import { APP_NAME } from './src/constants/appConfig';
 import { FONT_FAMILY, PASTEL_THEME } from './src/constants/theme';
 import { triggerLayoutEase } from './src/utils/animations';
 import {
@@ -118,10 +124,12 @@ export default function App() {
   const [loadingApps, setLoadingApps] = useState(false);
   const [pendingNotifications, setPendingNotifications] = useState([]);
   const [addedNotifications, setAddedNotifications] = useState([]);
+  const [recentNotifications, setRecentNotifications] = useState([]);
   const [expenses, setExpenses] = useState([]);
   const [splits, setSplits] = useState([]);
   const [activeTab, setActiveTab] = useState('expenses');
   const [settingsVisible, setSettingsVisible] = useState(false);
+  const [onboardingVisible, setOnboardingVisible] = useState(false);
   const [listenersVisible, setListenersVisible] = useState(false);
   const [listenersTab, setListenersTab] = useState('pending');
   const [returnToListenersAfterPrompt, setReturnToListenersAfterPrompt] =
@@ -193,10 +201,11 @@ export default function App() {
     if (!nativeAvailable) {
       return { pendingCount: 0 };
     }
-    const [pendingItems, addedItems, expenseItems, splitItems] =
+    const [pendingItems, addedItems, recentItems, expenseItems, splitItems] =
       await Promise.all([
         getPendingExpenseNotifications(),
         getAddedExpenseNotifications(),
+        getDecryptedNotifications({ limit: 10, offset: 0 }),
         getDecryptedExpenses({ limit: 5000, offset: 0 }),
         getDecryptedSplits({ limit: 1000, offset: 0 }),
       ]);
@@ -205,6 +214,7 @@ export default function App() {
     const validAdded = Array.isArray(addedItems) ? addedItems : [];
     setPendingNotifications(validPending);
     setAddedNotifications(validAdded);
+    setRecentNotifications(Array.isArray(recentItems) ? recentItems : []);
     setExpenses(Array.isArray(expenseItems) ? expenseItems : []);
     setSplits(Array.isArray(splitItems) ? splitItems : []);
 
@@ -234,9 +244,13 @@ export default function App() {
     setVaultStatus(status);
     if (status.unlocked) {
       await loadUnlockedData();
+      if (!hasCompletedOnboarding()) {
+        setOnboardingVisible(true);
+      }
     } else {
       setPendingNotifications([]);
       setAddedNotifications([]);
+      setRecentNotifications([]);
       setExpenses([]);
       setSplits([]);
     }
@@ -295,7 +309,9 @@ export default function App() {
     setVaultStatus(getVaultStatus());
     await loadUnlockedData();
     await loadApps();
-    if (allowedPackages.length === 0) {
+    if (!hasCompletedOnboarding()) {
+      setOnboardingVisible(true);
+    } else if (allowedPackages.length === 0) {
       setAppsModalVisible(true);
     }
   };
@@ -306,9 +322,16 @@ export default function App() {
     setVaultStatus(getVaultStatus());
     await loadUnlockedData();
     await loadApps();
-    if (allowedPackages.length === 0) {
+    if (!hasCompletedOnboarding()) {
+      setOnboardingVisible(true);
+    } else if (allowedPackages.length === 0) {
       setAppsModalVisible(true);
     }
+  };
+
+  const handleCompleteOnboarding = () => {
+    setOnboardingCompleted(true);
+    setOnboardingVisible(false);
   };
 
   const handleCreatePinInSettings = async (newPassphrase) => {
@@ -346,6 +369,7 @@ export default function App() {
     setExpenseDraft(null);
     setPendingNotifications([]);
     setAddedNotifications([]);
+    setRecentNotifications([]);
     setExpenses([]);
     setSplits([]);
     setVaultStatus(getVaultStatus());
@@ -356,6 +380,7 @@ export default function App() {
     setExpenseDraft(null);
     setPendingNotifications([]);
     setAddedNotifications([]);
+    setRecentNotifications([]);
     setExpenses([]);
     setSplits([]);
     setVaultStatus(getVaultStatus());
@@ -767,9 +792,15 @@ export default function App() {
               styles.headerTitle,
               fontsLoaded ? styles.headerTitleNunito : styles.headerTitleFallback,
             ]}
-            accessibilityLabel="pickit"
+            accessibilityLabel={APP_NAME}
           >
-            pick<Text style={styles.headerTitleAccent}>i</Text>t
+            {APP_NAME.toLowerCase() === 'pickit' ? (
+              <>
+                pick<Text style={styles.headerTitleAccent}>i</Text>t
+              </>
+            ) : (
+              APP_NAME
+            )}
           </Text>
           {nativeAvailable && vaultStatus.unlocked ? (
             <View style={styles.topRightActions}>
@@ -801,23 +832,45 @@ export default function App() {
         </View>
 
         {nativeAvailable && !listenerEnabled ? (
-          <Pressable
-            onPress={openNotificationListenerSettings}
-            style={styles.permissionBanner}
-          >
-            <Text style={styles.permissionBannerText}>
-              Notification Access is off. Tap here to grant permission in Android Settings.
-            </Text>
-          </Pressable>
+          <View style={styles.permissionBanner}>
+            <Pressable
+              onPress={openNotificationListenerSettings}
+              style={styles.bannerTextPress}
+            >
+              <Text style={styles.permissionBannerText}>
+                Notification Access is off. Tap to enable • Sideloaded? Use App Info → ⋮ → Allow restricted settings.
+              </Text>
+            </Pressable>
+            <Pressable
+              onPress={openAppInfoSettings}
+              style={({ pressed }) => [
+                styles.bannerHelperBtn,
+                pressed && styles.btnPressed,
+              ]}
+            >
+              <Text style={styles.bannerHelperBtnText}>App Info</Text>
+            </Pressable>
+          </View>
         ) : nativeAvailable && listenerEnabled && !overlayEnabled ? (
-          <Pressable
-            onPress={openOverlaySettings}
-            style={styles.overlayBanner}
-          >
-            <Text style={styles.overlayBannerText}>
-              Floating Popup is off. Tap here to allow &quot;Display over other apps&quot;.
-            </Text>
-          </Pressable>
+          <View style={styles.overlayBanner}>
+            <Pressable
+              onPress={openOverlaySettings}
+              style={styles.bannerTextPress}
+            >
+              <Text style={styles.overlayBannerText}>
+                Floating Popup is off. Tap to enable • Sideloaded? Use App Info → ⋮ → Allow restricted settings.
+              </Text>
+            </Pressable>
+            <Pressable
+              onPress={openAppInfoSettings}
+              style={({ pressed }) => [
+                styles.bannerHelperBtn,
+                pressed && styles.btnPressed,
+              ]}
+            >
+              <Text style={styles.bannerHelperBtnText}>App Info</Text>
+            </Pressable>
+          </View>
         ) : null}
       </View>
 
@@ -982,12 +1035,15 @@ export default function App() {
         appsByPackage={appsByPackage}
         listeningRules={listeningRules}
         customExtractors={customExtractors}
+        recentNotifications={recentNotifications}
         listenerEnabled={listenerEnabled}
         overlayEnabled={overlayEnabled}
         pinEnabled={Boolean(vaultStatus.pinEnabled)}
         onClose={() => setSettingsVisible(false)}
         onOpenListenerSettings={openNotificationListenerSettings}
         onOpenOverlaySettings={openOverlaySettings}
+        onOpenAppInfoSettings={openAppInfoSettings}
+        onOpenInstructions={() => setOnboardingVisible(true)}
         onSaveRule={handleSaveRule}
         onToggleRule={handleToggleRule}
         onDeleteRule={handleDeleteRule}
@@ -1001,6 +1057,16 @@ export default function App() {
         onResetAppData={handleResetAppData}
         onExportData={handleExportData}
         onImportData={handleImportData}
+      />
+
+      <OnboardingModal
+        visible={onboardingVisible && vaultStatus.unlocked}
+        listenerEnabled={listenerEnabled}
+        overlayEnabled={overlayEnabled}
+        onComplete={handleCompleteOnboarding}
+        onOpenListenerSettings={openNotificationListenerSettings}
+        onOpenOverlaySettings={openOverlaySettings}
+        onOpenAppInfoSettings={openAppInfoSettings}
       />
     </View>
   );
@@ -1082,6 +1148,9 @@ const styles = StyleSheet.create({
   },
   permissionBanner: {
     marginTop: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
     backgroundColor: PASTEL_THEME.dangerBg,
     borderWidth: 1,
     borderColor: PASTEL_THEME.dangerBorder,
@@ -1090,12 +1159,16 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
   },
   permissionBannerText: {
-    fontSize: 13,
+    fontSize: 12,
+    lineHeight: 16,
     fontWeight: '600',
     color: PASTEL_THEME.danger,
   },
   overlayBanner: {
     marginTop: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
     backgroundColor: PASTEL_THEME.butterSoft,
     borderWidth: 1,
     borderColor: PASTEL_THEME.butter,
@@ -1105,8 +1178,23 @@ const styles = StyleSheet.create({
   },
   overlayBannerText: {
     fontSize: 12,
+    lineHeight: 16,
     fontWeight: '700',
     color: PASTEL_THEME.butterInk,
+  },
+  bannerTextPress: {
+    flex: 1,
+  },
+  bannerHelperBtn: {
+    backgroundColor: PASTEL_THEME.ink,
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+  },
+  bannerHelperBtnText: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: PASTEL_THEME.surface,
   },
   mainContent: {
     flex: 1,

@@ -5,8 +5,8 @@
 ---
 
 ## 1. Onboarding, Permissions & Sideload UX
-- [ ] **Restricted Settings Helper (Android 13+/14+/15+)**: Add an **"Open App Info"** button (`Settings.ACTION_APPLICATION_DETAILS_SETTINGS`) and a 3-step guide modal on the permission banners so POC testers installing the APK directly know how to tap `⋮ → Allow restricted settings`.
-- [ ] **Guided First-Run Checklist**: Show a compact setup flow after vault unlock if permissions or monitored apps/rules are unconfigured (1. Notification Access → 2. Display Over Other Apps → 3. Pick Payment/Bank Apps → 4. Enable Preset Rule).
+- [x] **Restricted Settings Helper (Android 13+/14+/15+)**: Added **"Open App Info"** (`Settings.ACTION_APPLICATION_DETAILS_SETTINGS`) and Restricted Settings guidance on permission banners, Settings → Rules, Settings → Instructions, and Onboarding Step 1.
+- [x] **Visual Onboarding Instructions Flow**: Added `OnboardingModal` (4 illustrated steps with **Skip** button, shown once on first install and reopenable from `Settings → Instructions`).
 - [ ] **Default Starter Rules Prompt**: Offer one-tap setup of common Indian bank/UPI presets (`HDFC Bank Debit`, `Bank / UPI Debit`, `UPI Paid Alert`) right after selecting monitored apps instead of burying presets inside `Settings → Rules → + New Rule`.
 
 ---
@@ -40,7 +40,7 @@
 ---
 
 ## 5. Notification Rules & Floating Overlay
-- [ ] **Overlay Bubble Position Helper in App**: Add a preview/placement helper inside the app (e.g., Settings) to show the floating bubble, let the user drag it to their preferred spot, and confirm/save the position without waiting for a live notification.
+- [x] **Overlay Bubble Position Helper in App**: Added `Settings → Popup` (`PopupHelperSection.js`) with live miniature preview, 6 quick snap corners/edges, full-screen 1:1 drag/tap placement confirmation, and a live native `WindowManager` preview bubble synced to `ExpenseOverlayManager.kt`.
 - [ ] **Overlay Note Default & Size (`ExpenseOverlayManager.kt`)**: Clear `initialText = draft.title` so the Note field starts empty (matching `ExpensePromptModal.js`), and make the Note `EditText` taller/multi-line (`minLines = 3` / `4`) for easier typing.
 - [ ] **Tracked Items Still Listed in Listeners (`ListenersModal`)**: Decide/fix whether expenses saved from the overlay (`expenseStatus = "tracked"`) should be removed from `Listeners` or hidden/archived from the `Added` list once saved (and verify badge/pending sync after overlay save).
 - [ ] **Rule Dry-Run / Test Mode**: Let users test a keyword rule + amount extractor against their stored notification history before saving to verify it matches the right alerts.

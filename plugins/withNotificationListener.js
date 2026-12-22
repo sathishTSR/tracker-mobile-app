@@ -91,6 +91,7 @@ function withNotificationListener(config) {
 
     application.$ = {
       ...(application.$ || {}),
+      'android:label': '${appName}',
       'android:allowBackup': 'false',
       'android:usesCleartextTraffic': 'false',
       'android:networkSecurityConfig': '@xml/network_security_config',
@@ -116,7 +117,7 @@ function withNotificationListener(config) {
       application.service.push({
         $: {
           'android:name': SERVICE_NAME,
-          'android:label': '@string/app_name',
+          'android:label': '${appName}',
           'android:permission':
             'android.permission.BIND_NOTIFICATION_LISTENER_SERVICE',
           'android:exported': 'true',

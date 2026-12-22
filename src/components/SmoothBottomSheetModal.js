@@ -14,6 +14,7 @@ export function SmoothBottomSheetModal({
   visible,
   onClose,
   sheetStyle,
+  fullScreen = false,
   children,
 }) {
   const [rendered, setRendered] = useState(visible);
@@ -93,28 +94,37 @@ export function SmoothBottomSheetModal({
       onRequestClose={handleBackdropPress}
     >
       <Animated.View
-        style={[styles.root, { paddingBottom: keyboardHeight }]}
+        style={[
+          styles.root,
+          fullScreen && styles.rootFullScreen,
+          { paddingBottom: keyboardHeight },
+        ]}
         collapsable={false}
       >
-        <Animated.View
-          pointerEvents="none"
-          style={[styles.backdropFill, { opacity: anim }]}
-        />
-        <Pressable
-          style={styles.backdropTap}
-          collapsable={false}
-          onPress={handleBackdropPress}
-          accessibilityRole="button"
-          accessibilityLabel="Close popup"
-        />
+        {!fullScreen ? (
+          <>
+            <Animated.View
+              pointerEvents="none"
+              style={[styles.backdropFill, { opacity: anim }]}
+            />
+            <Pressable
+              style={styles.backdropTap}
+              collapsable={false}
+              onPress={handleBackdropPress}
+              accessibilityRole="button"
+              accessibilityLabel="Close popup"
+            />
+          </>
+        ) : null}
 
         <Animated.View
           collapsable={false}
           renderToHardwareTextureAndroid
           style={[
             styles.sheetBase,
+            fullScreen && styles.sheetFullScreen,
             sheetStyle,
-            { maxHeight: availableHeight },
+            !fullScreen && { maxHeight: availableHeight },
             {
               opacity: anim.interpolate({
                 inputRange: [0, 0.25, 1],
@@ -124,7 +134,7 @@ export function SmoothBottomSheetModal({
                 {
                   translateY: anim.interpolate({
                     inputRange: [0, 1],
-                    outputRange: [72, 0],
+                    outputRange: [fullScreen ? 28 : 72, 0],
                   }),
                 },
               ],
@@ -143,6 +153,9 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: 'flex-end',
   },
+  rootFullScreen: {
+    justifyContent: 'flex-start',
+  },
   backdropFill: {
     ...StyleSheet.absoluteFillObject,
     backgroundColor: 'rgba(0, 0, 0, 0.5)',
@@ -153,5 +166,8 @@ const styles = StyleSheet.create({
   },
   sheetBase: {
     width: '100%',
+  },
+  sheetFullScreen: {
+    flex: 1,
   },
 });
