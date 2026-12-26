@@ -8,11 +8,11 @@ import {
   View,
 } from 'react-native';
 import {
-  EXPENSE_CATEGORIES,
   PAYMENT_APPS,
   formatINR,
+  normalizeCategoryList,
 } from '../constants/categories';
-import { PASTEL_THEME } from '../constants/theme';
+import { useAppTheme, useThemedStyles } from '../constants/theme';
 import { createUniqueId, formatTime } from '../utils/formatters';
 import { scrollInputIntoView } from '../utils/keyboard';
 import { CloseButton } from './CloseButton';
@@ -22,12 +22,19 @@ import { ThemedConfirmModal } from './ThemedConfirmModal';
 
 export function SplitsTab({
   splits,
+  categories,
   onCreateSplit,
   onUpdateSplit,
   onToggleParticipantPaid,
   onDeleteSplit,
   onOpenPaymentApp,
 }) {
+  const { theme } = useAppTheme();
+  const styles = useThemedStyles(createStyles);
+  const availableCategories = useMemo(
+    () => normalizeCategoryList(categories),
+    [categories]
+  );
   const [modalVisible, setModalVisible] = useState(false);
   const [editingSplit, setEditingSplit] = useState(null);
   const [title, setTitle] = useState('');
@@ -255,14 +262,14 @@ export function SplitsTab({
         <View style={styles.summaryDivider} />
         <View style={styles.summaryCol}>
           <Text style={styles.summaryLabel}>PENDING</Text>
-          <Text style={[styles.summaryValue, { color: PASTEL_THEME.butterInk }]}>
+          <Text style={[styles.summaryValue, { color: theme.butterInk }]}>
             {formatINR(summary.pendingOwed)}
           </Text>
         </View>
         <View style={styles.summaryDivider} />
         <View style={styles.summaryCol}>
           <Text style={styles.summaryLabel}>SETTLED</Text>
-          <Text style={[styles.summaryValue, { color: PASTEL_THEME.mintDeep }]}>
+          <Text style={[styles.summaryValue, { color: theme.mintDeep }]}>
             {summary.settledCount}/{splits.length}
           </Text>
         </View>
@@ -346,7 +353,7 @@ export function SplitsTab({
                         p.paid && styles.checkCirclePaid,
                       ]}
                     >
-                      {p.paid ? <CheckIcon color="#FFFFFF" size={12} /> : null}
+                      {p.paid ? <CheckIcon color={theme.onMintDeep} size={12} /> : null}
                     </View>
                     <Text style={styles.participantName}>{p.name}</Text>
                   </View>
@@ -432,7 +439,7 @@ export function SplitsTab({
             onChangeText={setTitle}
             onFocus={(e) => scrollInputIntoView(modalScrollRef, e)}
             placeholder="Friday Dinner, Room Groceries"
-            placeholderTextColor={PASTEL_THEME.textMuted}
+            placeholderTextColor={theme.textMuted}
             style={styles.input}
           />
 
@@ -442,7 +449,7 @@ export function SplitsTab({
             onChangeText={setTotalAmountText}
             onFocus={(e) => scrollInputIntoView(modalScrollRef, e)}
             placeholder="0.00"
-            placeholderTextColor={PASTEL_THEME.textMuted}
+            placeholderTextColor={theme.textMuted}
             keyboardType="decimal-pad"
             style={styles.input}
           />
@@ -453,7 +460,7 @@ export function SplitsTab({
             onChangeText={setPaidBy}
             onFocus={(e) => scrollInputIntoView(modalScrollRef, e)}
             placeholder="You"
-            placeholderTextColor={PASTEL_THEME.textMuted}
+            placeholderTextColor={theme.textMuted}
             style={styles.input}
           />
 
@@ -484,7 +491,7 @@ export function SplitsTab({
               }}
               onFocus={(e) => scrollInputIntoView(modalScrollRef, e)}
               placeholder="Arun"
-              placeholderTextColor={PASTEL_THEME.textMuted}
+              placeholderTextColor={theme.textMuted}
               style={styles.friendInput}
               onSubmitEditing={handleAddFriend}
             />
@@ -498,7 +505,7 @@ export function SplitsTab({
 
           <Text style={styles.label}>Category</Text>
           <View style={styles.catChipsWrap}>
-            {EXPENSE_CATEGORIES.map((cat) => {
+            {availableCategories.map((cat) => {
               const active = category === cat.name;
               return (
                 <Pressable
@@ -563,378 +570,379 @@ export function SplitsTab({
   );
 }
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
-  scrollContent: {
-    paddingBottom: 24,
-  },
-  summaryCard: {
-    flexDirection: 'row',
-    backgroundColor: PASTEL_THEME.butterSoft,
-    borderRadius: 22,
-    padding: 16,
-    borderWidth: 1,
-    borderColor: PASTEL_THEME.butter,
-    marginBottom: 12,
-    alignItems: 'center',
-  },
-  summaryCol: {
-    flex: 1,
-    alignItems: 'center',
-  },
-  summaryDivider: {
-    width: 1,
-    height: 28,
-    backgroundColor: PASTEL_THEME.borderStrong,
-  },
-  summaryLabel: {
-    fontSize: 10,
-    fontWeight: '700',
-    letterSpacing: 0.7,
-    color: PASTEL_THEME.textSecondary,
-    marginBottom: 4,
-  },
-  summaryValue: {
-    fontSize: 16,
-    fontWeight: '800',
-    color: PASTEL_THEME.textPrimary,
-  },
-  actionsRow: {
-    marginBottom: 12,
-  },
-  createBtn: {
-    backgroundColor: PASTEL_THEME.ink,
-    borderRadius: 14,
-    paddingVertical: 14,
-    alignItems: 'center',
-  },
-  createBtnText: {
-    color: PASTEL_THEME.surface,
-    fontSize: 14,
-    fontWeight: '800',
-  },
-  quickAppsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: 8,
-    marginBottom: 12,
-  },
-  quickAppsLabel: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: PASTEL_THEME.textSecondary,
-  },
-  appShortcutPill: {
-    backgroundColor: PASTEL_THEME.surface,
-    borderWidth: 1,
-    borderColor: PASTEL_THEME.border,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 999,
-  },
-  appShortcutText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: PASTEL_THEME.textPrimary,
-  },
-  emptyCard: {
-    backgroundColor: PASTEL_THEME.surface,
-    borderRadius: 20,
-    padding: 22,
-    borderWidth: 1,
-    borderColor: PASTEL_THEME.border,
-    alignItems: 'center',
-  },
-  emptyHeading: {
-    fontSize: 16,
-    fontWeight: '800',
-    color: PASTEL_THEME.textPrimary,
-    marginBottom: 6,
-  },
-  emptyBody: {
-    fontSize: 13,
-    lineHeight: 19,
-    color: PASTEL_THEME.textSecondary,
-    textAlign: 'center',
-  },
-  splitCard: {
-    backgroundColor: PASTEL_THEME.surface,
-    borderRadius: 18,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: PASTEL_THEME.border,
-    marginBottom: 10,
-  },
-  splitHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    marginBottom: 10,
-    gap: 10,
-  },
-  splitHeaderLeft: {
-    flex: 1,
-  },
-  splitTitle: {
-    fontSize: 16,
-    fontWeight: '800',
-    color: PASTEL_THEME.textPrimary,
-  },
-  splitMeta: {
-    fontSize: 12,
-    color: PASTEL_THEME.textSecondary,
-    marginTop: 2,
-  },
-  splitHeaderRight: {
-    alignItems: 'flex-end',
-  },
-  splitTotal: {
-    fontSize: 17,
-    fontWeight: '800',
-    color: PASTEL_THEME.textPrimary,
-  },
-  statusBadge: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 999,
-    marginTop: 4,
-  },
-  statusSettled: {
-    backgroundColor: PASTEL_THEME.mintSoft,
-  },
-  statusPending: {
-    backgroundColor: PASTEL_THEME.butterSoft,
-  },
-  statusBadgeText: {
-    fontSize: 10,
-    fontWeight: '800',
-  },
-  statusSettledText: {
-    color: PASTEL_THEME.mintDeep,
-  },
-  statusPendingText: {
-    color: PASTEL_THEME.butterInk,
-  },
-  participantsList: {
-    borderTopWidth: 1,
-    borderTopColor: PASTEL_THEME.border,
-    paddingTop: 8,
-    gap: 8,
-  },
-  participantRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: 5,
-  },
-  participantRowPressed: {
-    opacity: 0.7,
-  },
-  participantInfo: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  checkCircle: {
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    borderWidth: 1.5,
-    borderColor: PASTEL_THEME.borderStrong,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  checkCirclePaid: {
-    backgroundColor: PASTEL_THEME.mintDeep,
-    borderColor: PASTEL_THEME.mintDeep,
-  },
-  participantName: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: PASTEL_THEME.textPrimary,
-  },
-  participantRight: {
-    alignItems: 'flex-end',
-  },
-  participantShare: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: PASTEL_THEME.textPrimary,
-  },
-  paidState: {
-    fontSize: 10,
-    fontWeight: '600',
-  },
-  paidDone: {
-    color: PASTEL_THEME.mintDeep,
-  },
-  paidPending: {
-    color: PASTEL_THEME.textMuted,
-  },
-  splitFooter: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginTop: 10,
-    paddingTop: 8,
-    borderTopWidth: 1,
-    borderTopColor: PASTEL_THEME.border,
-  },
-  participantsFooter: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: PASTEL_THEME.textMuted,
-  },
-  splitFooterActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 14,
-  },
-  editLink: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: PASTEL_THEME.mintDeep,
-  },
-  deleteLink: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: PASTEL_THEME.danger,
-  },
-  modalSheet: {
-    backgroundColor: PASTEL_THEME.bg,
-    borderTopLeftRadius: 26,
-    borderTopRightRadius: 26,
-    borderTopWidth: 1,
-    borderColor: PASTEL_THEME.border,
-    padding: 20,
-    maxHeight: '88%',
-  },
-  modalHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 14,
-  },
-  modalTitle: {
-    fontSize: 20,
-    fontWeight: '800',
-    letterSpacing: -0.4,
-    color: PASTEL_THEME.textPrimary,
-  },
-  label: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: PASTEL_THEME.textSecondary,
-    marginBottom: 6,
-  },
-  input: {
-    backgroundColor: PASTEL_THEME.surface,
-    borderWidth: 1,
-    borderColor: PASTEL_THEME.borderStrong,
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    fontSize: 14,
-    color: PASTEL_THEME.textPrimary,
-    marginBottom: 12,
-  },
-  catChipsWrap: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-    marginBottom: 14,
-  },
-  catChip: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: PASTEL_THEME.borderStrong,
-    backgroundColor: PASTEL_THEME.surface,
-  },
-  catChipText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: PASTEL_THEME.textSecondary,
-  },
-  friendsWrap: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-    marginBottom: 8,
-  },
-  friendChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: PASTEL_THEME.surface,
-    borderWidth: 1,
-    borderColor: PASTEL_THEME.borderStrong,
-    borderRadius: 999,
-    paddingLeft: 12,
-    paddingRight: 10,
-    paddingVertical: 6,
-    gap: 6,
-  },
-  friendChipText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: PASTEL_THEME.textSecondary,
-  },
-  friendRemoveBtn: {
-    paddingHorizontal: 2,
-  },
-  friendRemoveText: {
-    fontSize: 11,
-    fontWeight: '800',
-    color: PASTEL_THEME.textMuted,
-  },
-  friendAddRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginBottom: 12,
-  },
-  friendInput: {
-    flex: 1,
-    backgroundColor: PASTEL_THEME.surface,
-    borderWidth: 1,
-    borderColor: PASTEL_THEME.borderStrong,
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-    fontSize: 14,
-    color: PASTEL_THEME.textPrimary,
-  },
-  friendAddBtn: {
-    backgroundColor: PASTEL_THEME.butter,
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-  },
-  friendAddText: {
-    fontSize: 12,
-    fontWeight: '800',
-    color: PASTEL_THEME.butterInk,
-  },
-  errorText: {
-    color: PASTEL_THEME.danger,
-    fontSize: 13,
-    fontWeight: '600',
-    marginBottom: 10,
-  },
-  submitBtn: {
-    backgroundColor: PASTEL_THEME.ink,
-    borderRadius: 14,
-    paddingVertical: 14,
-    alignItems: 'center',
-    marginBottom: 10,
-  },
-  submitBtnText: {
-    color: PASTEL_THEME.surface,
-    fontSize: 14,
-    fontWeight: '800',
-  },
-});
+const createStyles = (theme) =>
+  StyleSheet.create({
+    container: {
+      flex: 1,
+    },
+    scrollContent: {
+      paddingBottom: 24,
+    },
+    summaryCard: {
+      flexDirection: 'row',
+      backgroundColor: theme.butterSoft,
+      borderRadius: 22,
+      padding: 16,
+      borderWidth: 1,
+      borderColor: theme.butter,
+      marginBottom: 12,
+      alignItems: 'center',
+    },
+    summaryCol: {
+      flex: 1,
+      alignItems: 'center',
+    },
+    summaryDivider: {
+      width: 1,
+      height: 28,
+      backgroundColor: theme.borderStrong,
+    },
+    summaryLabel: {
+      fontSize: 10,
+      fontWeight: '700',
+      letterSpacing: 0.7,
+      color: theme.textSecondary,
+      marginBottom: 4,
+    },
+    summaryValue: {
+      fontSize: 16,
+      fontWeight: '800',
+      color: theme.textPrimary,
+    },
+    actionsRow: {
+      marginBottom: 12,
+    },
+    createBtn: {
+      backgroundColor: theme.ink,
+      borderRadius: 14,
+      paddingVertical: 14,
+      alignItems: 'center',
+    },
+    createBtnText: {
+      color: theme.onInk,
+      fontSize: 14,
+      fontWeight: '800',
+    },
+    quickAppsRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      flexWrap: 'wrap',
+      gap: 8,
+      marginBottom: 12,
+    },
+    quickAppsLabel: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: theme.textSecondary,
+    },
+    appShortcutPill: {
+      backgroundColor: theme.surface,
+      borderWidth: 1,
+      borderColor: theme.border,
+      paddingHorizontal: 12,
+      paddingVertical: 6,
+      borderRadius: 999,
+    },
+    appShortcutText: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: theme.textPrimary,
+    },
+    emptyCard: {
+      backgroundColor: theme.surface,
+      borderRadius: 20,
+      padding: 22,
+      borderWidth: 1,
+      borderColor: theme.border,
+      alignItems: 'center',
+    },
+    emptyHeading: {
+      fontSize: 16,
+      fontWeight: '800',
+      color: theme.textPrimary,
+      marginBottom: 6,
+    },
+    emptyBody: {
+      fontSize: 13,
+      lineHeight: 19,
+      color: theme.textSecondary,
+      textAlign: 'center',
+    },
+    splitCard: {
+      backgroundColor: theme.surface,
+      borderRadius: 18,
+      padding: 14,
+      borderWidth: 1,
+      borderColor: theme.border,
+      marginBottom: 10,
+    },
+    splitHeader: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'flex-start',
+      marginBottom: 10,
+      gap: 10,
+    },
+    splitHeaderLeft: {
+      flex: 1,
+    },
+    splitTitle: {
+      fontSize: 16,
+      fontWeight: '800',
+      color: theme.textPrimary,
+    },
+    splitMeta: {
+      fontSize: 12,
+      color: theme.textSecondary,
+      marginTop: 2,
+    },
+    splitHeaderRight: {
+      alignItems: 'flex-end',
+    },
+    splitTotal: {
+      fontSize: 17,
+      fontWeight: '800',
+      color: theme.textPrimary,
+    },
+    statusBadge: {
+      paddingHorizontal: 8,
+      paddingVertical: 3,
+      borderRadius: 999,
+      marginTop: 4,
+    },
+    statusSettled: {
+      backgroundColor: theme.mintSoft,
+    },
+    statusPending: {
+      backgroundColor: theme.butterSoft,
+    },
+    statusBadgeText: {
+      fontSize: 10,
+      fontWeight: '800',
+    },
+    statusSettledText: {
+      color: theme.mintDeep,
+    },
+    statusPendingText: {
+      color: theme.butterInk,
+    },
+    participantsList: {
+      borderTopWidth: 1,
+      borderTopColor: theme.border,
+      paddingTop: 8,
+      gap: 8,
+    },
+    participantRow: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      paddingVertical: 5,
+    },
+    participantRowPressed: {
+      opacity: 0.7,
+    },
+    participantInfo: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+    },
+    checkCircle: {
+      width: 22,
+      height: 22,
+      borderRadius: 11,
+      borderWidth: 1.5,
+      borderColor: theme.borderStrong,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    checkCirclePaid: {
+      backgroundColor: theme.mintDeep,
+      borderColor: theme.mintDeep,
+    },
+    participantName: {
+      fontSize: 14,
+      fontWeight: '600',
+      color: theme.textPrimary,
+    },
+    participantRight: {
+      alignItems: 'flex-end',
+    },
+    participantShare: {
+      fontSize: 14,
+      fontWeight: '700',
+      color: theme.textPrimary,
+    },
+    paidState: {
+      fontSize: 10,
+      fontWeight: '600',
+    },
+    paidDone: {
+      color: theme.mintDeep,
+    },
+    paidPending: {
+      color: theme.textMuted,
+    },
+    splitFooter: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      marginTop: 10,
+      paddingTop: 8,
+      borderTopWidth: 1,
+      borderTopColor: theme.border,
+    },
+    participantsFooter: {
+      fontSize: 11,
+      fontWeight: '600',
+      color: theme.textMuted,
+    },
+    splitFooterActions: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 14,
+    },
+    editLink: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: theme.mintDeep,
+    },
+    deleteLink: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: theme.danger,
+    },
+    modalSheet: {
+      backgroundColor: theme.bg,
+      borderTopLeftRadius: 26,
+      borderTopRightRadius: 26,
+      borderTopWidth: 1,
+      borderColor: theme.border,
+      padding: 20,
+      maxHeight: '88%',
+    },
+    modalHeader: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      marginBottom: 14,
+    },
+    modalTitle: {
+      fontSize: 20,
+      fontWeight: '800',
+      letterSpacing: -0.4,
+      color: theme.textPrimary,
+    },
+    label: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: theme.textSecondary,
+      marginBottom: 6,
+    },
+    input: {
+      backgroundColor: theme.surface,
+      borderWidth: 1,
+      borderColor: theme.borderStrong,
+      borderRadius: 12,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+      fontSize: 14,
+      color: theme.textPrimary,
+      marginBottom: 12,
+    },
+    catChipsWrap: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: 8,
+      marginBottom: 14,
+    },
+    catChip: {
+      paddingHorizontal: 12,
+      paddingVertical: 6,
+      borderRadius: 999,
+      borderWidth: 1,
+      borderColor: theme.borderStrong,
+      backgroundColor: theme.surface,
+    },
+    catChipText: {
+      fontSize: 12,
+      fontWeight: '600',
+      color: theme.textSecondary,
+    },
+    friendsWrap: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: 8,
+      marginBottom: 8,
+    },
+    friendChip: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: theme.surface,
+      borderWidth: 1,
+      borderColor: theme.borderStrong,
+      borderRadius: 999,
+      paddingLeft: 12,
+      paddingRight: 10,
+      paddingVertical: 6,
+      gap: 6,
+    },
+    friendChipText: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: theme.textSecondary,
+    },
+    friendRemoveBtn: {
+      paddingHorizontal: 2,
+    },
+    friendRemoveText: {
+      fontSize: 11,
+      fontWeight: '800',
+      color: theme.textMuted,
+    },
+    friendAddRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      marginBottom: 12,
+    },
+    friendInput: {
+      flex: 1,
+      backgroundColor: theme.surface,
+      borderWidth: 1,
+      borderColor: theme.borderStrong,
+      borderRadius: 12,
+      paddingHorizontal: 12,
+      paddingVertical: 9,
+      fontSize: 14,
+      color: theme.textPrimary,
+    },
+    friendAddBtn: {
+      backgroundColor: theme.butter,
+      borderRadius: 12,
+      paddingHorizontal: 14,
+      paddingVertical: 10,
+    },
+    friendAddText: {
+      fontSize: 12,
+      fontWeight: '800',
+      color: theme.onPastel,
+    },
+    errorText: {
+      color: theme.danger,
+      fontSize: 13,
+      fontWeight: '600',
+      marginBottom: 10,
+    },
+    submitBtn: {
+      backgroundColor: theme.ink,
+      borderRadius: 14,
+      paddingVertical: 14,
+      alignItems: 'center',
+      marginBottom: 10,
+    },
+    submitBtnText: {
+      color: theme.onInk,
+      fontSize: 14,
+      fontWeight: '800',
+    },
+  });

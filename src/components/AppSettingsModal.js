@@ -3,10 +3,8 @@ import {
   ActivityIndicator,
   Keyboard,
   Modal,
-  Platform,
   Pressable,
   ScrollView,
-  StatusBar as RNStatusBar,
   StyleSheet,
   Switch,
   Text,
@@ -15,10 +13,16 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { formatINR, RULE_PRESETS } from '../constants/categories';
-import { PASTEL_THEME } from '../constants/theme';
+import {
+  FULL_SCREEN_BOTTOM_PADDING,
+  FULL_SCREEN_TOP_PADDING,
+  useAppTheme,
+  useThemedStyles,
+} from '../constants/theme';
 import { triggerLayoutEase } from '../utils/animations';
 import { createUniqueId, formatFullTimestamp } from '../utils/formatters';
 import { scrollInputIntoView, useKeyboardHeight } from '../utils/keyboard';
+import { CategoryManagerSection } from './CategoryManagerSection';
 import { CloseButton } from './CloseButton';
 import { CheckIcon, ChevronIcon, PencilIcon, TrashIcon } from './Icons';
 import { PopupHelperSection } from './PopupHelperSection';
@@ -26,10 +30,11 @@ import { SmoothBottomSheetModal } from './SmoothBottomSheetModal';
 import { ThemedConfirmModal } from './ThemedConfirmModal';
 
 const SECTION_TITLES = {
+  general: 'General',
   rules: 'Rules',
+  categories: 'Categories',
   popup: 'Popup',
   backup: 'Backup',
-  pin: 'PIN',
 };
 
 const BUILTIN_EXTRACTOR_OPTIONS = [
@@ -40,45 +45,6 @@ const BUILTIN_EXTRACTOR_OPTIONS = [
   { value: 'off', label: 'Off' },
 ];
 
-const SUGGESTED_KEYWORDS = [
-  'debited',
-  'spent',
-  'paid',
-  'sent',
-  'withdrawn',
-  'purchase',
-  'charged',
-  'upi',
-  'rs',
-  'inr',
-  '₹',
-];
-
-function extractRulePrefillFromNotification(notif) {
-  const title = String(notif?.title || '').trim();
-  const body = String(notif?.text || notif?.subText || '').trim();
-  const combined = `${title} ${body}`.toLowerCase();
-
-  const matchedKeywords = SUGGESTED_KEYWORDS.filter((kw) =>
-    combined.includes(kw)
-  ).slice(0, 3);
-
-  const appName = String(notif?.appName || notif?.packageName || 'App').trim();
-  const ruleLabel = title
-    ? `${appName} • ${title.slice(0, 22)}${title.length > 22 ? '…' : ''}`
-    : appName;
-
-  return {
-    packageName: notif?.packageName || '',
-    ruleName: ruleLabel,
-    senderKeywords: title ? [title] : [],
-    messageKeywords: matchedKeywords.length > 0 ? matchedKeywords : ['debited'],
-    title,
-    body,
-    appName,
-  };
-}
-
 export function AppSettingsModal({
   visible,
   apps,
@@ -86,6 +52,7 @@ export function AppSettingsModal({
   appsByPackage,
   listeningRules,
   customExtractors,
+  categories,
   recentNotifications = [],
   listenerEnabled,
   overlayEnabled,
@@ -108,8 +75,20 @@ export function AppSettingsModal({
   onResetAppData,
   onExportData,
   onImportData,
+  onSaveCategories,
+  onResetCategories,
 }) {
+  const { theme, mode, setMode } = useAppTheme();
+  const styles = useThemedStyles(createStyles);
   const [activeSection, setActiveSection] = useState(null);
+  const [prevVisible, setPrevVisible] = useState(visible);
+
+  if (visible !== prevVisible) {
+    setPrevVisible(visible);
+    if (visible) {
+      setActiveSection(null);
+    }
+  }
 
   const [ruleEditorVisible, setRuleEditorVisible] = useState(false);
   const [editingRuleId, setEditingRuleId] = useState(null);
@@ -160,10 +139,14 @@ export function AppSettingsModal({
 
   const selectableApps = useMemo(() => {
     if (allowedPackages.length > 0) {
-      return apps.filter((a) => allowedPackages.includes(a.packageName));
+      return apps.filter(
+        (a) =>
+          allowedPackages.includes(a.packageName) ||
+          a.packageName === selectedRuleAppPkg
+      );
     }
     return apps;
-  }, [apps, allowedPackages]);
+  }, [apps, allowedPackages, selectedRuleAppPkg]);
 
   const filteredDropdownApps = useMemo(() => {
     const query = appSearchQuery.trim().toLowerCase();
@@ -178,17 +161,31 @@ export function AppSettingsModal({
   }, [selectableApps, appSearchQuery]);
 
   const effectiveRulePkg =
-    selectableApps.some((a) => a.packageName === selectedRuleAppPkg)
-      ? selectedRuleAppPkg
-      : selectableApps[0]?.packageName || apps[0]?.packageName || '';
+    selectedRuleAppPkg ||
+    selectableApps[0]?.packageName ||
+    apps[0]?.packageName ||
+    '';
 
-  const selectedAppObj = useMemo(
-    () =>
+  const selectedAppObj = useMemo(() => {
+    const found =
       selectableApps.find((a) => a.packageName === effectiveRulePkg) ||
-      appsByPackage.get(effectiveRulePkg) ||
-      null,
-    [selectableApps, appsByPackage, effectiveRulePkg]
-  );
+      appsByPackage.get(effectiveRulePkg);
+    if (found) {
+      return found;
+    }
+    if (
+      sourceNotificationRef?.packageName &&
+      sourceNotificationRef.packageName === effectiveRulePkg
+    ) {
+      return {
+        appName: sourceNotificationRef.appName,
+        packageName: sourceNotificationRef.packageName,
+      };
+    }
+    return effectiveRulePkg
+      ? { appName: effectiveRulePkg, packageName: effectiveRulePkg }
+      : null;
+  }, [selectableApps, appsByPackage, effectiveRulePkg, sourceNotificationRef]);
 
   const extractorOptions = useMemo(() => {
     const list = BUILTIN_EXTRACTOR_OPTIONS.map((opt) => ({
@@ -238,6 +235,7 @@ export function AppSettingsModal({
 
   const resetRuleForm = () => {
     setEditingRuleId(null);
+    setSelectedRuleAppPkg(allowedPackages[0] || apps[0]?.packageName || '');
     setAppDropdownOpen(false);
     setAppSearchQuery('');
     setRuleName('');
@@ -258,25 +256,26 @@ export function AppSettingsModal({
   };
 
   const applyNotificationToRuleForm = (notif) => {
-    const prefill = extractRulePrefillFromNotification(notif);
-    if (prefill.packageName) {
-      setSelectedRuleAppPkg(prefill.packageName);
+    const pkg = String(notif?.packageName || '').trim();
+    if (pkg) {
+      setSelectedRuleAppPkg(pkg);
     }
     setAppDropdownOpen(false);
     setAppSearchQuery('');
-    setRuleName(prefill.ruleName);
-    setSenderList(prefill.senderKeywords);
+    setRuleName('');
+    setSenderList([]);
     setSenderDraft('');
-    setMessageInput(prefill.messageKeywords.join(', '));
+    setMessageInput('');
     setMatchMode('all');
     setAmountExtractor('all');
     setCustomExtractorInput('');
     setAutoPrompt(true);
     setIncludeSilent(true);
     setSourceNotificationRef({
-      appName: prefill.appName,
-      title: prefill.title,
-      body: prefill.body,
+      appName: String(notif?.appName || pkg || 'App').trim(),
+      packageName: pkg,
+      sender: String(notif?.title || '').trim(),
+      message: String(notif?.text || notif?.subText || '').trim(),
       detectedAmount: notif?.detectedAmount,
     });
   };
@@ -533,7 +532,6 @@ export function AppSettingsModal({
   };
 
   const handleCloseSettings = () => {
-    setActiveSection(null);
     onClose?.();
   };
 
@@ -553,26 +551,31 @@ export function AppSettingsModal({
 
   const menuItems = [
     {
+      key: 'general',
+      label: 'General',
+      subtitle: pinEnabled
+        ? 'Appearance theme, App PIN & data controls'
+        : 'Appearance theme, optional PIN & data controls',
+    },
+    {
       key: 'rules',
       label: 'Rules',
       subtitle: 'Permissions, keyword matching & recent alerts',
     },
     {
+      key: 'categories',
+      label: 'Categories',
+      subtitle: 'Create & customize spend categories',
+    },
+    {
       key: 'popup',
       label: 'Popup',
-      subtitle: 'Place & confirm where the notification bubble appears',
+      subtitle: 'Position & stay duration for notification alerts',
     },
     {
       key: 'backup',
       label: 'Backup',
       subtitle: 'Export or import your SQLite vault backup',
-    },
-    {
-      key: 'pin',
-      label: 'PIN',
-      subtitle: pinEnabled
-        ? 'App lock active — change or remove PIN'
-        : 'Add an optional PIN to lock your data',
     },
     {
       key: 'instructions',
@@ -609,7 +612,7 @@ export function AppSettingsModal({
               <ChevronIcon
                 direction="left"
                 size={18}
-                color={PASTEL_THEME.textPrimary}
+                color={theme.textPrimary}
               />
               <Text style={styles.title}>
                 {SECTION_TITLES[activeSection] || 'Settings'}
@@ -652,7 +655,7 @@ export function AppSettingsModal({
                 <ChevronIcon
                   direction="right"
                   size={16}
-                  color={PASTEL_THEME.textMuted}
+                  color={theme.textMuted}
                 />
               </Pressable>
             ))}
@@ -784,7 +787,7 @@ export function AppSettingsModal({
                           ]}
                         >
                           {!disabled ? (
-                            <CheckIcon color="#FFFFFF" size={12} />
+                            <CheckIcon color={theme.onMintDeep} size={12} />
                           ) : null}
                         </View>
                       </Pressable>
@@ -818,7 +821,7 @@ export function AppSettingsModal({
                           accessibilityLabel={`Edit ${rule.name}`}
                         >
                           <PencilIcon
-                            color={PASTEL_THEME.textSecondary}
+                            color={theme.textSecondary}
                             size={15}
                           />
                         </Pressable>
@@ -831,7 +834,7 @@ export function AppSettingsModal({
                           ]}
                           accessibilityLabel={`Delete ${rule.name}`}
                         >
-                          <TrashIcon color={PASTEL_THEME.danger} size={15} />
+                          <TrashIcon color={theme.danger} size={15} />
                         </Pressable>
                       </View>
                     </View>
@@ -846,19 +849,21 @@ export function AppSettingsModal({
                   </Text>
                 </View>
                 <Text style={styles.recentNotifsHint}>
-                  Tap any notification below to pre-fill and edit a rule from it.
+                  Shows the latest 10 notifications from any app (older alerts are removed automatically). Tap any card to select its app and write a rule.
                 </Text>
 
                 {recentNotifications.length === 0 ? (
                   <Text style={styles.emptyRulesText}>
-                    No recent notifications stored yet. Enable monitored apps from the bottom-left grid to capture alerts.
+                    No recent notifications captured yet. New notifications will appear here automatically.
                   </Text>
                 ) : (
                   recentNotifications.slice(0, 10).map((notif) => {
                     const appLabel =
                       notif.appName || notif.packageName || 'Notification';
+                    const senderText = String(notif.title || '').trim();
                     const bodyText =
-                      notif.text || notif.subText || '(No notification body)';
+                      String(notif.text || notif.subText || '').trim() ||
+                      '(No message body)';
                     return (
                       <Pressable
                         key={notif.id}
@@ -871,7 +876,7 @@ export function AppSettingsModal({
                         <View style={styles.recentNotifTop}>
                           <View style={styles.recentNotifMeta}>
                             <Text style={styles.recentNotifApp} numberOfLines={1}>
-                              {appLabel}
+                              App: {appLabel}
                             </Text>
                             <Text style={styles.recentNotifTime}>
                               {formatFullTimestamp(notif.postTime)}
@@ -888,13 +893,13 @@ export function AppSettingsModal({
                             </View>
                           </View>
                         </View>
-                        {notif.title ? (
+                        {senderText ? (
                           <Text style={styles.recentNotifTitle} numberOfLines={1}>
-                            {notif.title}
+                            Sender: {senderText}
                           </Text>
                         ) : null}
-                        <Text style={styles.recentNotifBody} numberOfLines={2}>
-                          {bodyText}
+                        <Text style={styles.recentNotifBody} numberOfLines={3}>
+                          Message: {bodyText}
                         </Text>
                       </Pressable>
                     );
@@ -903,6 +908,12 @@ export function AppSettingsModal({
               </View>
             </ScrollView>
           </View>
+        ) : activeSection === 'categories' ? (
+          <CategoryManagerSection
+            categories={categories}
+            onSaveCategories={onSaveCategories}
+            onResetCategories={onResetCategories}
+          />
         ) : activeSection === 'popup' ? (
           <PopupHelperSection
             overlayEnabled={overlayEnabled}
@@ -918,7 +929,7 @@ export function AppSettingsModal({
             <View style={styles.backupInfoCard}>
               <Text style={styles.sectionHeading}>Data Migration & Backup</Text>
               <Text style={styles.backupHintText}>
-                Export or restore all expenses, splits, notification history, monitored apps, keyword rules, and custom extractors as a versioned JSON backup.
+                Export or restore all expenses, splits, notification history, monitored apps, keyword rules, custom categories, popup settings, and extractors as a versioned JSON backup.
               </Text>
               <Text style={styles.backupSubHint}>
                 Backups are re-encrypted with this device&apos;s SQLite vault key on import, so they migrate cleanly across phones and rebuilds.
@@ -937,7 +948,7 @@ export function AppSettingsModal({
               ]}
             >
               {backupAction === 'export' ? (
-                <ActivityIndicator color={PASTEL_THEME.surface} />
+                <ActivityIndicator color={theme.onInk} />
               ) : (
                 <Text style={styles.primaryBtnText}>Export Full Backup</Text>
               )}
@@ -952,7 +963,7 @@ export function AppSettingsModal({
               ]}
             >
               {backupAction === 'import' ? (
-                <ActivityIndicator color={PASTEL_THEME.ink} />
+                <ActivityIndicator color={theme.ink} />
               ) : (
                 <Text style={styles.secondaryBtnText}>Import Backup</Text>
               )}
@@ -970,6 +981,44 @@ export function AppSettingsModal({
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={{ paddingBottom: 20 }}
           >
+            <View style={styles.appearanceSection}>
+              <Text style={styles.sectionHeading}>Appearance</Text>
+              <View style={styles.appearanceRow}>
+                {[
+                  { key: 'system', label: 'System' },
+                  { key: 'light', label: 'Light' },
+                  { key: 'dark', label: 'Dark' },
+                ].map((opt) => {
+                  const selected = mode === opt.key;
+                  return (
+                    <Pressable
+                      key={opt.key}
+                      onPress={() => setMode(opt.key)}
+                      style={({ pressed }) => [
+                        styles.appearancePill,
+                        selected && styles.appearancePillActive,
+                        pressed && styles.btnPressed,
+                      ]}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected }}
+                      accessibilityLabel={`Theme ${opt.label}`}
+                    >
+                      <Text
+                        style={[
+                          styles.appearancePillText,
+                          selected && styles.appearancePillTextActive,
+                        ]}
+                      >
+                        {opt.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+
+            <View style={styles.divider} />
+
             {pinEnabled ? (
               <>
                 <Text style={styles.sectionHeading}>Change App PIN</Text>
@@ -978,7 +1027,7 @@ export function AppSettingsModal({
                   onChangeText={setCurrentPin}
                   onFocus={(e) => scrollInputIntoView(pinScrollRef, e)}
                   placeholder="Current PIN or passphrase"
-                  placeholderTextColor={PASTEL_THEME.textMuted}
+                  placeholderTextColor={theme.textMuted}
                   secureTextEntry
                   autoCapitalize="none"
                   style={styles.input}
@@ -988,7 +1037,7 @@ export function AppSettingsModal({
                   onChangeText={setNewPin}
                   onFocus={(e) => scrollInputIntoView(pinScrollRef, e)}
                   placeholder="New PIN or passphrase (min 4 chars)"
-                  placeholderTextColor={PASTEL_THEME.textMuted}
+                  placeholderTextColor={theme.textMuted}
                   secureTextEntry
                   autoCapitalize="none"
                   style={styles.input}
@@ -1002,7 +1051,7 @@ export function AppSettingsModal({
                   style={styles.primaryBtn}
                 >
                   {busy ? (
-                    <ActivityIndicator color={PASTEL_THEME.surface} />
+                    <ActivityIndicator color={theme.onInk} />
                   ) : (
                     <Text style={styles.primaryBtnText}>Update PIN</Text>
                   )}
@@ -1019,7 +1068,7 @@ export function AppSettingsModal({
                   }}
                   onFocus={(e) => scrollInputIntoView(pinScrollRef, e)}
                   placeholder="Enter current PIN to delete"
-                  placeholderTextColor={PASTEL_THEME.textMuted}
+                  placeholderTextColor={theme.textMuted}
                   secureTextEntry
                   autoCapitalize="none"
                   style={styles.input}
@@ -1062,7 +1111,7 @@ export function AppSettingsModal({
                   }}
                   onFocus={(e) => scrollInputIntoView(pinScrollRef, e)}
                   placeholder="New PIN or passphrase (min 4 chars)"
-                  placeholderTextColor={PASTEL_THEME.textMuted}
+                  placeholderTextColor={theme.textMuted}
                   secureTextEntry
                   autoCapitalize="none"
                   style={styles.input}
@@ -1075,7 +1124,7 @@ export function AppSettingsModal({
                   }}
                   onFocus={(e) => scrollInputIntoView(pinScrollRef, e)}
                   placeholder="Confirm PIN or passphrase"
-                  placeholderTextColor={PASTEL_THEME.textMuted}
+                  placeholderTextColor={theme.textMuted}
                   secureTextEntry
                   autoCapitalize="none"
                   style={styles.input}
@@ -1089,7 +1138,7 @@ export function AppSettingsModal({
                   style={styles.primaryBtn}
                 >
                   {busy ? (
-                    <ActivityIndicator color={PASTEL_THEME.surface} />
+                    <ActivityIndicator color={theme.onInk} />
                   ) : (
                     <Text style={styles.primaryBtnText}>Add PIN</Text>
                   )}
@@ -1134,16 +1183,32 @@ export function AppSettingsModal({
         )}
       </SmoothBottomSheetModal>
 
-      {/* Rule Editor Popup */}
+      {/* Rule Editor Page */}
       <SmoothBottomSheetModal
         visible={ruleEditorVisible}
         onClose={handleCancelRuleEditor}
-        sheetStyle={styles.ruleModalSheet}
+        fullScreen
+        sheetStyle={styles.sheet}
       >
         <View style={styles.header}>
-          <Text style={styles.title}>
-            {editingRuleId ? 'Edit Rule' : 'New Rule'}
-          </Text>
+          <Pressable
+            onPress={handleCancelRuleEditor}
+            style={({ pressed }) => [
+              styles.backHeaderBtn,
+              pressed && styles.btnPressed,
+            ]}
+            accessibilityRole="button"
+            accessibilityLabel="Back to Rules"
+          >
+            <ChevronIcon
+              direction="left"
+              size={18}
+              color={theme.textPrimary}
+            />
+            <Text style={styles.title}>
+              {editingRuleId ? 'Edit Rule' : 'New Rule'}
+            </Text>
+          </Pressable>
           <CloseButton onPress={handleCancelRuleEditor} />
         </View>
 
@@ -1157,7 +1222,7 @@ export function AppSettingsModal({
             <View style={styles.notifRefBox}>
               <View style={styles.notifRefHeader}>
                 <Text style={styles.notifRefApp}>
-                  From: {sourceNotificationRef.appName}
+                  App: {sourceNotificationRef.appName}
                 </Text>
                 {sourceNotificationRef.detectedAmount != null ? (
                   <Text style={styles.recentNotifAmount}>
@@ -1165,14 +1230,14 @@ export function AppSettingsModal({
                   </Text>
                 ) : null}
               </View>
-              {sourceNotificationRef.title ? (
+              {sourceNotificationRef.sender ? (
                 <Text style={styles.notifRefTitle}>
-                  {sourceNotificationRef.title}
+                  Sender: {sourceNotificationRef.sender}
                 </Text>
               ) : null}
-              {sourceNotificationRef.body ? (
-                <Text style={styles.notifRefBody} numberOfLines={3}>
-                  {sourceNotificationRef.body}
+              {sourceNotificationRef.message ? (
+                <Text style={styles.notifRefBody} numberOfLines={4}>
+                  Message: {sourceNotificationRef.message}
                 </Text>
               ) : null}
             </View>
@@ -1233,8 +1298,8 @@ export function AppSettingsModal({
               <ChevronIcon
                 color={
                   appDropdownOpen
-                    ? PASTEL_THEME.ink
-                    : PASTEL_THEME.textSecondary
+                    ? theme.ink
+                    : theme.textSecondary
                 }
                 size={16}
                 direction={appDropdownOpen ? 'up' : 'down'}
@@ -1261,7 +1326,7 @@ export function AppSettingsModal({
             onChangeText={setRuleName}
             onFocus={(e) => scrollInputIntoView(ruleEditorScrollRef, e, 24)}
             placeholder="HDFC Bank Debit Email"
-            placeholderTextColor={PASTEL_THEME.textMuted}
+            placeholderTextColor={theme.textMuted}
             style={styles.input}
           />
 
@@ -1289,7 +1354,7 @@ export function AppSettingsModal({
               onChangeText={setSenderDraft}
               onFocus={(e) => scrollInputIntoView(ruleEditorScrollRef, e, 24)}
               placeholder="alerts@hdfcbank.bank.in"
-              placeholderTextColor={PASTEL_THEME.textMuted}
+              placeholderTextColor={theme.textMuted}
               autoCapitalize="none"
               autoCorrect={false}
               style={styles.customExtractorInput}
@@ -1309,7 +1374,7 @@ export function AppSettingsModal({
             onChangeText={setMessageInput}
             onFocus={(e) => scrollInputIntoView(ruleEditorScrollRef, e, 24)}
             placeholder="debited, spent"
-            placeholderTextColor={PASTEL_THEME.textMuted}
+            placeholderTextColor={theme.textMuted}
             autoCapitalize="none"
             autoCorrect={false}
             style={styles.input}
@@ -1408,7 +1473,7 @@ export function AppSettingsModal({
               onChangeText={setCustomExtractorInput}
               onFocus={(e) => scrollInputIntoView(ruleEditorScrollRef, e, 24)}
               placeholder="Add custom extractor (USD, $, Paid)"
-              placeholderTextColor={PASTEL_THEME.textMuted}
+              placeholderTextColor={theme.textMuted}
               autoCapitalize="none"
               autoCorrect={false}
               style={styles.customExtractorInput}
@@ -1427,7 +1492,7 @@ export function AppSettingsModal({
             <Switch
               value={autoPrompt}
               onValueChange={setAutoPrompt}
-              trackColor={{ false: PASTEL_THEME.borderStrong, true: PASTEL_THEME.mintDeep }}
+              trackColor={{ false: theme.borderStrong, true: theme.mintDeep }}
               thumbColor="#FFFFFF"
             />
           </View>
@@ -1436,7 +1501,7 @@ export function AppSettingsModal({
             <Switch
               value={includeSilent}
               onValueChange={setIncludeSilent}
-              trackColor={{ false: PASTEL_THEME.borderStrong, true: PASTEL_THEME.mintDeep }}
+              trackColor={{ false: theme.borderStrong, true: theme.mintDeep }}
               thumbColor="#FFFFFF"
             />
           </View>
@@ -1513,7 +1578,7 @@ export function AppSettingsModal({
                   ? 'Search selected apps...'
                   : 'Search installed apps...'
               }
-              placeholderTextColor={PASTEL_THEME.textMuted}
+              placeholderTextColor={theme.textMuted}
               autoCapitalize="none"
               autoCorrect={false}
               style={styles.dropdownSearchInput}
@@ -1589,19 +1654,21 @@ export function AppSettingsModal({
                   </Text>
                 </View>
                 <Text style={styles.recentNotifsHint}>
-                  Tap any notification below to pre-fill and edit a rule from it.
+                  Shows the latest 10 notifications from any app (older alerts are removed automatically). Tap any card to select its app and write a rule.
                 </Text>
 
                 {recentNotifications.length === 0 ? (
                   <Text style={styles.emptyRulesText}>
-                    No recent notifications stored yet. Enable monitored apps from the bottom-left grid to capture alerts.
+                    No recent notifications captured yet. New notifications will appear here automatically.
                   </Text>
                 ) : (
                   recentNotifications.slice(0, 10).map((notif) => {
                     const appLabel =
                       notif.appName || notif.packageName || 'Notification';
+                    const senderText = String(notif.title || '').trim();
                     const bodyText =
-                      notif.text || notif.subText || '(No notification body)';
+                      String(notif.text || notif.subText || '').trim() ||
+                      '(No message body)';
                     return (
                       <Pressable
                         key={notif.id}
@@ -1614,7 +1681,7 @@ export function AppSettingsModal({
                         <View style={styles.recentNotifTop}>
                           <View style={styles.recentNotifMeta}>
                             <Text style={styles.recentNotifApp} numberOfLines={1}>
-                              {appLabel}
+                              App: {appLabel}
                             </Text>
                             <Text style={styles.recentNotifTime}>
                               {formatFullTimestamp(notif.postTime)}
@@ -1631,13 +1698,13 @@ export function AppSettingsModal({
                             </View>
                           </View>
                         </View>
-                        {notif.title ? (
+                        {senderText ? (
                           <Text style={styles.recentNotifTitle} numberOfLines={1}>
-                            {notif.title}
+                            Sender: {senderText}
                           </Text>
                         ) : null}
-                        <Text style={styles.recentNotifBody} numberOfLines={2}>
-                          {bodyText}
+                        <Text style={styles.recentNotifBody} numberOfLines={3}>
+                          Message: {bodyText}
                         </Text>
                       </Pressable>
                     );
@@ -1671,16 +1738,13 @@ export function AppSettingsModal({
   );
 }
 
-const topPadding =
-  Platform.OS === 'android' ? (RNStatusBar.currentHeight || 24) + 12 : 56;
-
-const styles = StyleSheet.create({
+const createStyles = (theme) => StyleSheet.create({
   sheet: {
     flex: 1,
-    backgroundColor: PASTEL_THEME.bg,
+    backgroundColor: theme.bg,
     paddingHorizontal: 18,
-    paddingTop: topPadding,
-    paddingBottom: 16,
+    paddingTop: FULL_SCREEN_TOP_PADDING,
+    paddingBottom: FULL_SCREEN_BOTTOM_PADDING,
   },
   header: {
     flexDirection: 'row',
@@ -1692,7 +1756,7 @@ const styles = StyleSheet.create({
     fontSize: 22,
     fontWeight: '800',
     letterSpacing: -0.4,
-    color: PASTEL_THEME.textPrimary,
+    color: theme.textPrimary,
   },
   headerTitleRow: {
     flexDirection: 'row',
@@ -1707,9 +1771,9 @@ const styles = StyleSheet.create({
     paddingRight: 10,
   },
   versionPill: {
-    backgroundColor: PASTEL_THEME.surfaceAlt,
+    backgroundColor: theme.surfaceAlt,
     borderWidth: 1,
-    borderColor: PASTEL_THEME.border,
+    borderColor: theme.border,
     borderRadius: 999,
     paddingHorizontal: 9,
     paddingVertical: 3,
@@ -1717,7 +1781,7 @@ const styles = StyleSheet.create({
   versionPillText: {
     fontSize: 11,
     fontWeight: '700',
-    color: PASTEL_THEME.textSecondary,
+    color: theme.textSecondary,
   },
   menuListContainer: {
     paddingTop: 4,
@@ -1730,7 +1794,7 @@ const styles = StyleSheet.create({
     paddingVertical: 18,
     paddingHorizontal: 4,
     borderBottomWidth: 1,
-    borderBottomColor: PASTEL_THEME.border,
+    borderBottomColor: theme.border,
   },
   menuRowPressed: {
     opacity: 0.65,
@@ -1742,17 +1806,48 @@ const styles = StyleSheet.create({
   menuRowTitle: {
     fontSize: 17,
     fontWeight: '700',
-    color: PASTEL_THEME.textPrimary,
+    color: theme.textPrimary,
     letterSpacing: -0.2,
   },
   menuRowSubtitle: {
     fontSize: 12,
     fontWeight: '500',
-    color: PASTEL_THEME.textMuted,
+    color: theme.textMuted,
     marginTop: 3,
   },
   flexBody: {
     flex: 1,
+  },
+  appearanceSection: {
+    paddingTop: 2,
+    gap: 6,
+  },
+  appearanceRow: {
+    flexDirection: 'row',
+    backgroundColor: theme.surfaceAlt,
+    borderWidth: 1,
+    borderColor: theme.border,
+    borderRadius: 14,
+    padding: 4,
+    gap: 4,
+  },
+  appearancePill: {
+    flex: 1,
+    paddingVertical: 10,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  appearancePillActive: {
+    backgroundColor: theme.ink,
+  },
+  appearancePillText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: theme.textSecondary,
+  },
+  appearancePillTextActive: {
+    color: theme.onInk,
   },
   missedHeaderRow: {
     flexDirection: 'row',
@@ -1763,13 +1858,13 @@ const styles = StyleSheet.create({
   sectionHeading: {
     fontSize: 15,
     fontWeight: '800',
-    color: PASTEL_THEME.textPrimary,
+    color: theme.textPrimary,
     marginBottom: 6,
   },
   pinHintText: {
     fontSize: 13,
     lineHeight: 19,
-    color: PASTEL_THEME.textSecondary,
+    color: theme.textSecondary,
     marginBottom: 10,
   },
   permHeaderRow: {
@@ -1787,12 +1882,12 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   permHeaderEnabled: {
-    backgroundColor: PASTEL_THEME.mintSoft,
-    borderColor: PASTEL_THEME.mint,
+    backgroundColor: theme.mintSoft,
+    borderColor: theme.mint,
   },
   permHeaderDisabled: {
-    backgroundColor: PASTEL_THEME.dangerBg,
-    borderColor: PASTEL_THEME.dangerBorder,
+    backgroundColor: theme.dangerBg,
+    borderColor: theme.dangerBorder,
   },
   permHeaderPressed: {
     opacity: 0.85,
@@ -1803,13 +1898,13 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   permHeaderTitleEnabled: {
-    color: PASTEL_THEME.mintDeep,
+    color: theme.mintDeep,
   },
   permHeaderTitleDisabled: {
-    color: PASTEL_THEME.danger,
+    color: theme.danger,
   },
   addRuleToggle: {
-    backgroundColor: PASTEL_THEME.butter,
+    backgroundColor: theme.butter,
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 999,
@@ -1817,39 +1912,39 @@ const styles = StyleSheet.create({
   addRuleToggleText: {
     fontSize: 12,
     fontWeight: '800',
-    color: PASTEL_THEME.butterInk,
+    color: theme.onPastel,
   },
   ruleFormCard: {
-    backgroundColor: PASTEL_THEME.surface,
+    backgroundColor: theme.surface,
     borderRadius: 16,
     padding: 14,
     borderWidth: 1,
-    borderColor: PASTEL_THEME.border,
+    borderColor: theme.border,
     marginBottom: 14,
   },
   appSelectScroll: {
     marginBottom: 10,
   },
   appChip: {
-    backgroundColor: PASTEL_THEME.bg,
+    backgroundColor: theme.bg,
     borderWidth: 1,
-    borderColor: PASTEL_THEME.borderStrong,
+    borderColor: theme.borderStrong,
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderRadius: 999,
     marginRight: 6,
   },
   appChipActive: {
-    backgroundColor: PASTEL_THEME.mint,
-    borderColor: PASTEL_THEME.mint,
+    backgroundColor: theme.mint,
+    borderColor: theme.mint,
   },
   appChipText: {
     fontSize: 12,
     fontWeight: '600',
-    color: PASTEL_THEME.textSecondary,
+    color: theme.textSecondary,
   },
   appChipTextActive: {
-    color: PASTEL_THEME.ink,
+    color: theme.ink,
     fontWeight: '800',
   },
   presetsRow: {
@@ -1859,7 +1954,7 @@ const styles = StyleSheet.create({
     marginBottom: 10,
   },
   presetPill: {
-    backgroundColor: PASTEL_THEME.butterSoft,
+    backgroundColor: theme.butterSoft,
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: 999,
@@ -1867,23 +1962,23 @@ const styles = StyleSheet.create({
   presetText: {
     fontSize: 11,
     fontWeight: '700',
-    color: PASTEL_THEME.butterInk,
+    color: theme.butterInk,
   },
   label: {
     fontSize: 12,
     fontWeight: '700',
-    color: PASTEL_THEME.textSecondary,
+    color: theme.textSecondary,
     marginBottom: 5,
   },
   input: {
-    backgroundColor: PASTEL_THEME.bg,
+    backgroundColor: theme.bg,
     borderWidth: 1,
-    borderColor: PASTEL_THEME.borderStrong,
+    borderColor: theme.borderStrong,
     borderRadius: 12,
     paddingHorizontal: 12,
     paddingVertical: 10,
     fontSize: 14,
-    color: PASTEL_THEME.textPrimary,
+    color: theme.textPrimary,
     marginBottom: 10,
   },
   modeRow: {
@@ -1895,19 +1990,19 @@ const styles = StyleSheet.create({
     flex: 1,
     paddingVertical: 8,
     borderRadius: 9,
-    backgroundColor: PASTEL_THEME.surfaceAlt,
+    backgroundColor: theme.surfaceAlt,
     alignItems: 'center',
   },
   modeBtnActive: {
-    backgroundColor: PASTEL_THEME.ink,
+    backgroundColor: theme.ink,
   },
   modeBtnText: {
     fontSize: 12,
     fontWeight: '600',
-    color: PASTEL_THEME.textSecondary,
+    color: theme.textSecondary,
   },
   modeBtnTextActive: {
-    color: PASTEL_THEME.surface,
+    color: theme.onInk,
     fontWeight: '700',
   },
   toggleRow: {
@@ -1920,11 +2015,11 @@ const styles = StyleSheet.create({
   toggleLabel: {
     fontSize: 13,
     fontWeight: '600',
-    color: PASTEL_THEME.textPrimary,
+    color: theme.textPrimary,
   },
   emptyRulesText: {
     fontSize: 13,
-    color: PASTEL_THEME.textSecondary,
+    color: theme.textSecondary,
     textAlign: 'center',
     paddingVertical: 20,
   },
@@ -1932,12 +2027,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: PASTEL_THEME.surface,
+    backgroundColor: theme.surface,
     borderRadius: 16,
     paddingHorizontal: 15,
     paddingVertical: 13,
     borderWidth: 1,
-    borderColor: PASTEL_THEME.border,
+    borderColor: theme.border,
     marginBottom: 8,
     gap: 10,
   },
@@ -1951,13 +2046,13 @@ const styles = StyleSheet.create({
     height: 22,
     borderRadius: 11,
     borderWidth: 1.5,
-    borderColor: PASTEL_THEME.borderStrong,
+    borderColor: theme.borderStrong,
     alignItems: 'center',
     justifyContent: 'center',
   },
   ruleCheckCircleActive: {
-    backgroundColor: PASTEL_THEME.mintDeep,
-    borderColor: PASTEL_THEME.mintDeep,
+    backgroundColor: theme.mintDeep,
+    borderColor: theme.mintDeep,
   },
   ruleMeta: {
     flex: 1,
@@ -1970,11 +2065,11 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '800',
     letterSpacing: -0.2,
-    color: PASTEL_THEME.textPrimary,
+    color: theme.textPrimary,
   },
   ruleDetail: {
     fontSize: 13,
-    color: PASTEL_THEME.textSecondary,
+    color: theme.textSecondary,
   },
   ruleRightActions: {
     flexDirection: 'row',
@@ -1985,12 +2080,12 @@ const styles = StyleSheet.create({
     width: 34,
     height: 34,
     borderRadius: 11,
-    backgroundColor: PASTEL_THEME.surfaceAlt,
+    backgroundColor: theme.surfaceAlt,
     alignItems: 'center',
     justifyContent: 'center',
   },
   ruleDeleteBtn: {
-    backgroundColor: PASTEL_THEME.dangerBg,
+    backgroundColor: theme.dangerBg,
   },
   ruleIconBtnPressed: {
     opacity: 0.75,
@@ -1998,73 +2093,64 @@ const styles = StyleSheet.create({
   },
   errorText: {
     fontSize: 13,
-    color: PASTEL_THEME.danger,
+    color: theme.danger,
     marginBottom: 8,
   },
   successText: {
     fontSize: 13,
-    color: PASTEL_THEME.mintDeep,
+    color: theme.mintDeep,
     marginBottom: 8,
   },
   primaryBtn: {
-    backgroundColor: PASTEL_THEME.ink,
+    backgroundColor: theme.ink,
     borderRadius: 12,
     paddingVertical: 12,
     alignItems: 'center',
   },
   primaryBtnText: {
-    color: PASTEL_THEME.surface,
+    color: theme.onInk,
     fontSize: 14,
     fontWeight: '800',
   },
   divider: {
     height: 1,
-    backgroundColor: PASTEL_THEME.border,
+    backgroundColor: theme.border,
     marginVertical: 16,
   },
   secondaryBtn: {
-    backgroundColor: PASTEL_THEME.surface,
+    backgroundColor: theme.surface,
     borderWidth: 1,
-    borderColor: PASTEL_THEME.border,
+    borderColor: theme.border,
     borderRadius: 12,
     paddingVertical: 12,
     alignItems: 'center',
     marginBottom: 10,
   },
   secondaryBtnText: {
-    color: PASTEL_THEME.textPrimary,
+    color: theme.textPrimary,
     fontSize: 14,
     fontWeight: '700',
   },
   dangerBtn: {
-    backgroundColor: PASTEL_THEME.dangerBg,
+    backgroundColor: theme.dangerBg,
     borderWidth: 1,
-    borderColor: PASTEL_THEME.dangerBorder,
+    borderColor: theme.dangerBorder,
     borderRadius: 12,
     paddingVertical: 12,
     alignItems: 'center',
   },
   dangerBtnText: {
-    color: PASTEL_THEME.danger,
+    color: theme.danger,
     fontSize: 14,
     fontWeight: '800',
-  },
-  ruleModalSheet: {
-    backgroundColor: PASTEL_THEME.bg,
-    borderTopLeftRadius: 26,
-    borderTopRightRadius: 26,
-    borderTopWidth: 1,
-    borderColor: PASTEL_THEME.border,
-    padding: 18,
-    maxHeight: '88%',
   },
   dropdownTrigger: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: PASTEL_THEME.surface,
+    backgroundColor: theme.surface,
     borderWidth: 1,
-    borderColor: PASTEL_THEME.borderStrong,
+    borderColor: theme.borderStrong,
     borderRadius: 12,
     paddingHorizontal: 12,
     paddingVertical: 10,
@@ -2072,7 +2158,7 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   dropdownTriggerOpen: {
-    borderColor: PASTEL_THEME.ink,
+    borderColor: theme.ink,
   },
   dropdownTriggerTextWrap: {
     flex: 1,
@@ -2080,18 +2166,18 @@ const styles = StyleSheet.create({
   dropdownTriggerText: {
     fontSize: 14,
     fontWeight: '700',
-    color: PASTEL_THEME.textPrimary,
+    color: theme.textPrimary,
   },
   dropdownTriggerSub: {
     fontSize: 11,
-    color: PASTEL_THEME.textMuted,
+    color: theme.textMuted,
     marginTop: 1,
   },
   dropdownChevronWrap: {
     width: 28,
     height: 28,
     borderRadius: 14,
-    backgroundColor: PASTEL_THEME.surfaceAlt,
+    backgroundColor: theme.surfaceAlt,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -2101,9 +2187,9 @@ const styles = StyleSheet.create({
   },
   dropdownPanel: {
     position: 'absolute',
-    backgroundColor: PASTEL_THEME.surface,
+    backgroundColor: theme.surface,
     borderWidth: 1,
-    borderColor: PASTEL_THEME.borderStrong,
+    borderColor: theme.borderStrong,
     borderRadius: 14,
     padding: 10,
     elevation: 16,
@@ -2113,14 +2199,14 @@ const styles = StyleSheet.create({
     shadowRadius: 14,
   },
   dropdownSearchInput: {
-    backgroundColor: PASTEL_THEME.bg,
+    backgroundColor: theme.bg,
     borderWidth: 1,
-    borderColor: PASTEL_THEME.border,
+    borderColor: theme.border,
     borderRadius: 10,
     paddingHorizontal: 10,
     paddingVertical: 8,
     fontSize: 13,
-    color: PASTEL_THEME.textPrimary,
+    color: theme.textPrimary,
     marginBottom: 8,
   },
   dropdownList: {
@@ -2128,7 +2214,7 @@ const styles = StyleSheet.create({
   },
   dropdownEmptyText: {
     fontSize: 12,
-    color: PASTEL_THEME.textMuted,
+    color: theme.textMuted,
     textAlign: 'center',
     paddingVertical: 14,
   },
@@ -2139,19 +2225,19 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   dropdownItemActive: {
-    backgroundColor: PASTEL_THEME.mintSoft,
+    backgroundColor: theme.mintSoft,
   },
   dropdownItemTitle: {
     fontSize: 13,
     fontWeight: '700',
-    color: PASTEL_THEME.textPrimary,
+    color: theme.textPrimary,
   },
   dropdownItemTitleActive: {
-    color: PASTEL_THEME.mintDeep,
+    color: theme.mintDeep,
   },
   dropdownItemPkg: {
     fontSize: 11,
-    color: PASTEL_THEME.textMuted,
+    color: theme.textMuted,
   },
   extractorWrap: {
     flexDirection: 'row',
@@ -2162,9 +2248,9 @@ const styles = StyleSheet.create({
   extractorChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: PASTEL_THEME.surface,
+    backgroundColor: theme.surface,
     borderWidth: 1,
-    borderColor: PASTEL_THEME.borderStrong,
+    borderColor: theme.borderStrong,
     borderRadius: 999,
     paddingLeft: 12,
     paddingRight: 10,
@@ -2172,8 +2258,8 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   extractorChipActive: {
-    backgroundColor: PASTEL_THEME.ink,
-    borderColor: PASTEL_THEME.ink,
+    backgroundColor: theme.ink,
+    borderColor: theme.ink,
   },
   extractorSelectTap: {
     paddingVertical: 1,
@@ -2181,10 +2267,10 @@ const styles = StyleSheet.create({
   extractorChipText: {
     fontSize: 12,
     fontWeight: '700',
-    color: PASTEL_THEME.textSecondary,
+    color: theme.textSecondary,
   },
   extractorChipTextActive: {
-    color: PASTEL_THEME.surface,
+    color: theme.onInk,
   },
   extractorRemoveBtn: {
     paddingHorizontal: 2,
@@ -2192,7 +2278,7 @@ const styles = StyleSheet.create({
   extractorRemoveText: {
     fontSize: 11,
     fontWeight: '800',
-    color: PASTEL_THEME.textMuted,
+    color: theme.textMuted,
   },
   customExtractorRow: {
     flexDirection: 'row',
@@ -2202,17 +2288,17 @@ const styles = StyleSheet.create({
   },
   customExtractorInput: {
     flex: 1,
-    backgroundColor: PASTEL_THEME.surface,
+    backgroundColor: theme.surface,
     borderWidth: 1,
-    borderColor: PASTEL_THEME.borderStrong,
+    borderColor: theme.borderStrong,
     borderRadius: 12,
     paddingHorizontal: 12,
     paddingVertical: 9,
     fontSize: 13,
-    color: PASTEL_THEME.textPrimary,
+    color: theme.textPrimary,
   },
   customExtractorAddBtn: {
-    backgroundColor: PASTEL_THEME.butter,
+    backgroundColor: theme.butter,
     borderRadius: 12,
     paddingHorizontal: 14,
     paddingVertical: 10,
@@ -2220,7 +2306,7 @@ const styles = StyleSheet.create({
   customExtractorAddText: {
     fontSize: 12,
     fontWeight: '800',
-    color: PASTEL_THEME.butterInk,
+    color: theme.onPastel,
   },
   popupFooterActions: {
     flexDirection: 'row',
@@ -2229,9 +2315,9 @@ const styles = StyleSheet.create({
   },
   cancelPopupBtn: {
     flex: 1,
-    backgroundColor: PASTEL_THEME.surfaceAlt,
+    backgroundColor: theme.surfaceAlt,
     borderWidth: 1,
-    borderColor: PASTEL_THEME.borderStrong,
+    borderColor: theme.borderStrong,
     borderRadius: 14,
     paddingVertical: 13,
     alignItems: 'center',
@@ -2239,11 +2325,11 @@ const styles = StyleSheet.create({
   cancelPopupText: {
     fontSize: 14,
     fontWeight: '700',
-    color: PASTEL_THEME.textSecondary,
+    color: theme.textSecondary,
   },
   savePopupBtn: {
     flex: 1.3,
-    backgroundColor: PASTEL_THEME.ink,
+    backgroundColor: theme.ink,
     borderRadius: 14,
     paddingVertical: 13,
     alignItems: 'center',
@@ -2251,31 +2337,31 @@ const styles = StyleSheet.create({
   savePopupText: {
     fontSize: 14,
     fontWeight: '800',
-    color: PASTEL_THEME.surface,
+    color: theme.onInk,
   },
   backupInfoCard: {
-    backgroundColor: PASTEL_THEME.surface,
+    backgroundColor: theme.surface,
     borderRadius: 18,
     padding: 14,
     borderWidth: 1,
-    borderColor: PASTEL_THEME.border,
+    borderColor: theme.border,
     marginBottom: 12,
   },
   backupHintText: {
     fontSize: 13,
     lineHeight: 19,
-    color: PASTEL_THEME.textSecondary,
+    color: theme.textSecondary,
     marginBottom: 6,
   },
   backupSubHint: {
     fontSize: 12,
     lineHeight: 17,
-    color: PASTEL_THEME.textMuted,
+    color: theme.textMuted,
   },
   backupFootnote: {
     fontSize: 12,
     lineHeight: 17,
-    color: PASTEL_THEME.textMuted,
+    color: theme.textMuted,
     textAlign: 'center',
     marginTop: 4,
   },
@@ -2285,9 +2371,9 @@ const styles = StyleSheet.create({
   restrictedHelperCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: PASTEL_THEME.butterSoft,
+    backgroundColor: theme.butterSoft,
     borderWidth: 1,
-    borderColor: PASTEL_THEME.butter,
+    borderColor: theme.butter,
     borderRadius: 14,
     padding: 12,
     marginBottom: 12,
@@ -2299,16 +2385,16 @@ const styles = StyleSheet.create({
   restrictedHelperTitle: {
     fontSize: 12,
     fontWeight: '800',
-    color: PASTEL_THEME.butterInk,
+    color: theme.butterInk,
     marginBottom: 2,
   },
   restrictedHelperBody: {
     fontSize: 11,
     lineHeight: 15,
-    color: PASTEL_THEME.textSecondary,
+    color: theme.textSecondary,
   },
   restrictedHelperBtn: {
-    backgroundColor: PASTEL_THEME.ink,
+    backgroundColor: theme.ink,
     borderRadius: 10,
     paddingHorizontal: 11,
     paddingVertical: 8,
@@ -2316,22 +2402,22 @@ const styles = StyleSheet.create({
   restrictedHelperBtnText: {
     fontSize: 11,
     fontWeight: '800',
-    color: PASTEL_THEME.surface,
+    color: theme.onInk,
   },
   recentNotifsSection: {
     marginTop: 14,
   },
   recentNotifsHint: {
     fontSize: 12,
-    color: PASTEL_THEME.textSecondary,
+    color: theme.textSecondary,
     marginBottom: 10,
   },
   recentNotifCard: {
-    backgroundColor: PASTEL_THEME.surface,
+    backgroundColor: theme.surface,
     borderRadius: 14,
     padding: 12,
     borderWidth: 1,
-    borderColor: PASTEL_THEME.border,
+    borderColor: theme.border,
     marginBottom: 8,
   },
   recentNotifTop: {
@@ -2347,11 +2433,11 @@ const styles = StyleSheet.create({
   recentNotifApp: {
     fontSize: 12,
     fontWeight: '700',
-    color: PASTEL_THEME.textPrimary,
+    color: theme.textPrimary,
   },
   recentNotifTime: {
     fontSize: 10,
-    color: PASTEL_THEME.textMuted,
+    color: theme.textMuted,
     marginTop: 1,
   },
   recentNotifRight: {
@@ -2362,14 +2448,14 @@ const styles = StyleSheet.create({
   recentNotifAmount: {
     fontSize: 11,
     fontWeight: '800',
-    color: PASTEL_THEME.mintDeep,
-    backgroundColor: PASTEL_THEME.mintSoft,
+    color: theme.mintDeep,
+    backgroundColor: theme.mintSoft,
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: 999,
   },
   useNotifPill: {
-    backgroundColor: PASTEL_THEME.butterSoft,
+    backgroundColor: theme.butterSoft,
     paddingHorizontal: 9,
     paddingVertical: 4,
     borderRadius: 999,
@@ -2377,23 +2463,23 @@ const styles = StyleSheet.create({
   useNotifPillText: {
     fontSize: 11,
     fontWeight: '800',
-    color: PASTEL_THEME.butterInk,
+    color: theme.butterInk,
   },
   recentNotifTitle: {
     fontSize: 12,
     fontWeight: '700',
-    color: PASTEL_THEME.textPrimary,
+    color: theme.textPrimary,
     marginBottom: 2,
   },
   recentNotifBody: {
     fontSize: 11,
     lineHeight: 16,
-    color: PASTEL_THEME.textSecondary,
+    color: theme.textSecondary,
   },
   notifRefBox: {
-    backgroundColor: PASTEL_THEME.surface,
+    backgroundColor: theme.surface,
     borderWidth: 1,
-    borderColor: PASTEL_THEME.border,
+    borderColor: theme.border,
     borderRadius: 14,
     padding: 12,
     marginBottom: 12,
@@ -2407,18 +2493,18 @@ const styles = StyleSheet.create({
   notifRefApp: {
     fontSize: 12,
     fontWeight: '800',
-    color: PASTEL_THEME.mintDeep,
+    color: theme.mintDeep,
   },
   notifRefTitle: {
     fontSize: 12,
     fontWeight: '700',
-    color: PASTEL_THEME.textPrimary,
+    color: theme.textPrimary,
     marginBottom: 2,
   },
   notifRefBody: {
     fontSize: 12,
     lineHeight: 17,
-    color: PASTEL_THEME.textSecondary,
+    color: theme.textSecondary,
   },
   recentRefStrip: {
     gap: 8,

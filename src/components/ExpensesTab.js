@@ -11,12 +11,15 @@ import {
   View,
 } from 'react-native';
 import {
-  CATEGORY_COLOR_MAP,
-  CATEGORY_INK_MAP,
+  buildCategoryColorMaps,
   formatCompactINR,
   formatINR,
 } from '../constants/categories';
-import { CHART_PALETTE, PASTEL_THEME } from '../constants/theme';
+import {
+  adaptChartColor,
+  useAppTheme,
+  useThemedStyles,
+} from '../constants/theme';
 import { formatDayLabel, formatFullTimestamp, formatTime } from '../utils/formatters';
 import { CloseButton } from './CloseButton';
 import { DonutChart } from './DonutChart';
@@ -129,7 +132,11 @@ function AnimatedVerticalBar({ heightPct, color }) {
 
   return (
     <View
-      style={styles.barTrackInner}
+      style={{
+        width: '100%',
+        height: '100%',
+        justifyContent: 'flex-end',
+      }}
       onLayout={(e) => {
         const nextH = e.nativeEvent.layout.height;
         if (nextH > 0 && Math.abs(nextH - trackHeight) > 0.5) {
@@ -140,29 +147,39 @@ function AnimatedVerticalBar({ heightPct, color }) {
       {trackHeight > 0 ? (
         <Animated.View
           renderToHardwareTextureAndroid
-          style={[
-            styles.barFill,
-            {
-              height: barPixelHeight,
-              backgroundColor: color,
-              transform: [
-                {
-                  translateY: anim.interpolate({
-                    inputRange: [0, 1],
-                    outputRange: [barPixelHeight, 0],
-                  }),
-                },
-              ],
-            },
-          ]}
+          style={{
+            width: '100%',
+            borderRadius: 8,
+            height: barPixelHeight,
+            backgroundColor: color,
+            transform: [
+              {
+                translateY: anim.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: [barPixelHeight, 0],
+                }),
+              },
+            ],
+          }}
         />
       ) : null}
     </View>
   );
 }
 
-export function ExpensesTab({ expenses, onEditExpense, onDeleteExpense }) {
+export function ExpensesTab({
+  expenses,
+  categories,
+  onEditExpense,
+  onDeleteExpense,
+}) {
+  const { theme } = useAppTheme();
+  const styles = useThemedStyles(createStyles);
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  const { colorMap: categoryColorMap, inkMap: categoryInkMap } = useMemo(
+    () => buildCategoryColorMaps(categories),
+    [categories]
+  );
   const [period, setPeriod] = useState('7d');
   const [selectedWeekOffset, setSelectedWeekOffset] = useState(0);
   const [weekReloadKey, setWeekReloadKey] = useState(0);
@@ -174,6 +191,7 @@ export function ExpensesTab({ expenses, onEditExpense, onDeleteExpense }) {
     height: 32,
   });
   const [selectedDayKey, setSelectedDayKey] = useState(null);
+  const [selectedCategoryFilter, setSelectedCategoryFilter] = useState(null);
   const [expenseModal, setExpenseModal] = useState({
     visible: false,
     expense: null,
@@ -330,6 +348,7 @@ export function ExpensesTab({ expenses, onEditExpense, onDeleteExpense }) {
     trendCardYRef.current = null;
     setSelectedWeekOffset(offset);
     setSelectedDayKey(null);
+    setSelectedCategoryFilter(null);
     setWeekReloadKey((n) => n + 1);
     setWeekDropdownOpen(false);
   };
@@ -421,11 +440,11 @@ export function ExpensesTab({ expenses, onEditExpense, onDeleteExpense }) {
     const max = Math.max(...days.map((d) => d.amount), 1);
     return days.map((d) => {
       const isSelected = selectedDayKey === d.key;
-      let color = PASTEL_THEME.surfaceAlt;
+      let color = theme.chartEmpty;
       if (d.amount > 0) {
-        color = isSelected || d.isToday ? PASTEL_THEME.ink : PASTEL_THEME.butter;
+        color = isSelected || d.isToday ? theme.chartHighlight : theme.chartBar;
       } else if (isSelected) {
-        color = PASTEL_THEME.borderStrong;
+        color = theme.borderStrong;
       }
 
       return {
@@ -437,7 +456,7 @@ export function ExpensesTab({ expenses, onEditExpense, onDeleteExpense }) {
             : 4,
       };
     });
-  }, [expenses, activeWeek, selectedDayKey]);
+  }, [expenses, activeWeek, selectedDayKey, theme]);
 
   const selectedDayBar = useMemo(
     () => dailyBars.find((bar) => bar.key === selectedDayKey) || null,
@@ -479,16 +498,35 @@ export function ExpensesTab({ expenses, onEditExpense, onDeleteExpense }) {
 
     return Array.from(map.entries())
       .sort((a, b) => b[1] - a[1])
-      .map(([name, amount], index) => ({
-        name,
-        amount,
-        pct: total > 0 ? Math.round((amount / total) * 100) : 0,
-        color:
-          CATEGORY_COLOR_MAP[name] ||
-          CHART_PALETTE[index % CHART_PALETTE.length] ||
-          PASTEL_THEME.mint,
-      }));
-  }, [filteredExpenses]);
+      .map(([name, amount], index) => {
+        const baseColor =
+          categoryColorMap[name] ||
+          theme.chartPalette[index % theme.chartPalette.length] ||
+          theme.mint;
+        return {
+          name,
+          amount,
+          pct: total > 0 ? Math.round((amount / total) * 100) : 0,
+          color: adaptChartColor(baseColor, theme.isDark),
+        };
+      });
+  }, [filteredExpenses, categoryColorMap, theme]);
+
+  const selectedCategoryBreakdown = useMemo(
+    () =>
+      categoryBreakdown.find((cat) => cat.name === selectedCategoryFilter) ||
+      null,
+    [categoryBreakdown, selectedCategoryFilter]
+  );
+
+  const visibleExpenses = useMemo(() => {
+    if (!selectedCategoryBreakdown) {
+      return filteredExpenses;
+    }
+    return filteredExpenses.filter((item) =>
+      getExpenseCategories(item).includes(selectedCategoryBreakdown.name)
+    );
+  }, [filteredExpenses, selectedCategoryBreakdown]);
 
   const dropdownPanelWidth = Math.min(264, windowWidth - 28);
   const dropdownPanelLeft = Math.max(
@@ -534,6 +572,7 @@ export function ExpensesTab({ expenses, onEditExpense, onDeleteExpense }) {
                 pendingScrollRestoreRef.current = null;
                 setWeekDropdownOpen(false);
                 setSelectedDayKey(null);
+                setSelectedCategoryFilter(null);
                 if (isWeekTab) {
                   setSelectedWeekOffset(0);
                 }
@@ -549,7 +588,7 @@ export function ExpensesTab({ expenses, onEditExpense, onDeleteExpense }) {
                 </Text>
                 {isWeekTab && active ? (
                   <ChevronIcon
-                    color={PASTEL_THEME.textPrimary}
+                    color={theme.textPrimary}
                     size={12}
                     direction={weekDropdownOpen ? 'up' : 'down'}
                   />
@@ -600,14 +639,14 @@ export function ExpensesTab({ expenses, onEditExpense, onDeleteExpense }) {
 
         <View style={styles.heroMetaRow}>
           <View style={styles.legendItem}>
-            <View style={[styles.legendDot, { backgroundColor: PASTEL_THEME.ink }]} />
+            <View style={[styles.legendDot, { backgroundColor: theme.heroText }]} />
             <Text style={styles.legendText}>
               Personal {formatCompactINR(totals.personal)} ({totals.personalPct}%)
             </Text>
           </View>
           <View style={styles.legendItem}>
             <View
-              style={[styles.legendDot, { backgroundColor: PASTEL_THEME.butter }]}
+              style={[styles.legendDot, { backgroundColor: theme.butter }]}
             />
             <Text style={styles.legendText}>
               Split {formatCompactINR(totals.split)} ({totals.splitPct}%)
@@ -644,9 +683,19 @@ export function ExpensesTab({ expenses, onEditExpense, onDeleteExpense }) {
         <DonutChart
           segments={categoryBreakdown}
           centerValue={
-            filteredTotal > 0 ? `-${formatCompactINR(filteredTotal)}` : '₹0'
+            selectedCategoryBreakdown
+              ? `-${formatCompactINR(selectedCategoryBreakdown.amount)}`
+              : filteredTotal > 0
+                ? `-${formatCompactINR(filteredTotal)}`
+                : '₹0'
           }
-          centerLabel={selectedDayBar ? selectedDayBar.shortDate : 'total'}
+          centerLabel={
+            selectedCategoryBreakdown
+              ? selectedCategoryBreakdown.name
+              : selectedDayBar
+                ? selectedDayBar.shortDate
+                : 'total'
+          }
         />
 
         {categoryBreakdown.length === 0 ? (
@@ -655,30 +704,44 @@ export function ExpensesTab({ expenses, onEditExpense, onDeleteExpense }) {
           </Text>
         ) : (
           <View style={styles.categoryGrid}>
-            {categoryBreakdown.map((cat) => (
-              <View key={cat.name} style={styles.catTile}>
-                <View
-                  style={[styles.catPctBubble, { backgroundColor: cat.color }]}
+            {categoryBreakdown.map((cat) => {
+              const isSelected = selectedCategoryBreakdown?.name === cat.name;
+              const isDimmed = Boolean(selectedCategoryBreakdown) && !isSelected;
+              return (
+                <Pressable
+                  key={cat.name}
+                  onPress={() => {
+                    setSelectedCategoryFilter((prev) =>
+                      prev === cat.name ? null : cat.name
+                    );
+                  }}
+                  style={[styles.catTile, isDimmed && styles.catTileDimmed]}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: isSelected }}
+                  accessibilityLabel={`Filter by ${cat.name}`}
                 >
-                  <Text
-                    style={[
-                      styles.catPctText,
-                      cat.color === PASTEL_THEME.ink && { color: '#FFFFFF' },
-                    ]}
+                  <View
+                    style={[styles.catPctBubble, { backgroundColor: cat.color }]}
                   >
-                    {cat.pct}%
-                  </Text>
-                </View>
-                <View style={styles.catTileBottom}>
-                  <Text style={styles.catTileName} numberOfLines={1}>
-                    {cat.name}
-                  </Text>
-                  <Text style={styles.catTileAmount}>
-                    -{formatCompactINR(cat.amount)}
-                  </Text>
-                </View>
-              </View>
-            ))}
+                    <Text style={styles.catPctText}>{cat.pct}%</Text>
+                  </View>
+                  <View style={styles.catTileBottom}>
+                    <Text
+                      style={[
+                        styles.catTileName,
+                        isSelected && styles.catTileNameSelected,
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {cat.name}
+                    </Text>
+                    <Text style={styles.catTileAmount}>
+                      -{formatCompactINR(cat.amount)}
+                    </Text>
+                  </View>
+                </Pressable>
+              );
+            })}
           </View>
         )}
           </View>
@@ -717,12 +780,12 @@ export function ExpensesTab({ expenses, onEditExpense, onDeleteExpense }) {
                   weekDropdownOpen && styles.weekPickerPillActive,
                 ]}
               >
-                <CalendarIcon color={PASTEL_THEME.ink} size={13} />
+                <CalendarIcon color={theme.ink} size={13} />
                 <Text style={styles.weekPickerPillText}>
                   {activeWeek.rangeLabel}
                 </Text>
                 <ChevronIcon
-                  color={PASTEL_THEME.ink}
+                  color={theme.ink}
                   size={12}
                   direction={weekDropdownOpen ? 'up' : 'down'}
                 />
@@ -779,18 +842,32 @@ export function ExpensesTab({ expenses, onEditExpense, onDeleteExpense }) {
           renderToHardwareTextureAndroid
           style={{ opacity: contentFadeAnim }}
         >
-          <Text style={styles.listHeading}>Transactions</Text>
+          <View style={styles.transactionsHeaderRow}>
+            <Text style={styles.listHeading}>Transactions</Text>
+            {selectedCategoryBreakdown ? (
+              <Pressable
+                onPress={() => setSelectedCategoryFilter(null)}
+                style={styles.dayFilterClearPill}
+              >
+                <Text style={styles.dayFilterClearText}>
+                  {selectedCategoryBreakdown.name} ×
+                </Text>
+              </Pressable>
+            ) : null}
+          </View>
 
-      {filteredExpenses.length === 0 ? (
+      {visibleExpenses.length === 0 ? (
         <View style={styles.emptyCard}>
           <Text style={styles.emptyText}>
-            {selectedDayBar
-              ? `No expenses recorded on ${selectedDayBar.fullLabel}. Tap the highlighted day bar to clear.`
-              : 'Tap + on the top right to add an expense, or enable apps from the bottom left to track notifications automatically.'}
+            {selectedCategoryBreakdown
+              ? `No ${selectedCategoryBreakdown.name} expenses found. Tap the highlighted tile to clear.`
+              : selectedDayBar
+                ? `No expenses recorded on ${selectedDayBar.fullLabel}. Tap the highlighted day bar to clear.`
+                : 'Tap + on the top right to add an expense, or enable apps from the bottom left to track notifications automatically.'}
           </Text>
         </View>
       ) : (
-        filteredExpenses.map((item) => {
+        visibleExpenses.map((item) => {
           const itemCategories = getExpenseCategories(item);
           const noteText =
             typeof item.note === 'string' ? item.note.trim() : '';
@@ -812,10 +889,15 @@ export function ExpensesTab({ expenses, onEditExpense, onDeleteExpense }) {
               <View style={styles.expenseTopRow}>
                 <View style={styles.expenseTags}>
                   {itemCategories.map((catName) => {
-                    const badgeBg =
-                      CATEGORY_COLOR_MAP[catName] || PASTEL_THEME.surfaceAlt;
-                    const badgeInk =
-                      CATEGORY_INK_MAP[catName] || PASTEL_THEME.textPrimary;
+                    const rawColor = categoryColorMap[catName];
+                    const badgeBg = rawColor
+                      ? adaptChartColor(rawColor, theme.isDark)
+                      : theme.surfaceAlt;
+                    const badgeInk = theme.isDark
+                      ? rawColor
+                        ? theme.onPastel
+                        : theme.textPrimary
+                      : categoryInkMap[catName] || theme.textPrimary;
                     return (
                       <View
                         key={catName}
@@ -1051,570 +1133,577 @@ export function ExpensesTab({ expenses, onEditExpense, onDeleteExpense }) {
   );
 }
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
-  scrollContent: {
-    paddingBottom: 24,
-  },
-  periodRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-around',
-    marginBottom: 12,
-    paddingHorizontal: 10,
-  },
-  periodTab: {
-    alignItems: 'center',
-    paddingVertical: 4,
-    paddingHorizontal: 10,
-  },
-  periodLabelRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  periodText: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: PASTEL_THEME.textMuted,
-  },
-  periodTextActive: {
-    color: PASTEL_THEME.textPrimary,
-    fontWeight: '800',
-  },
-  periodUnderline: {
-    marginTop: 4,
-    height: 2.5,
-    width: '100%',
-    borderRadius: 2,
-    backgroundColor: PASTEL_THEME.ink,
-  },
-  mintHeroCard: {
-    backgroundColor: PASTEL_THEME.mint,
-    borderRadius: 24,
-    padding: 20,
-    marginBottom: 12,
-    overflow: 'hidden',
-    position: 'relative',
-  },
-  heroCircleDecor: {
-    position: 'absolute',
-    right: -36,
-    top: -28,
-    width: 140,
-    height: 140,
-    borderRadius: 70,
-    borderWidth: 1.5,
-    borderColor: 'rgba(26, 27, 30, 0.16)',
-  },
-  heroHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 6,
-  },
-  heroLabel: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: PASTEL_THEME.inkSoft,
-  },
-  heroCountPill: {
-    backgroundColor: 'rgba(255, 255, 255, 0.55)',
-    paddingHorizontal: 10,
-    paddingVertical: 3,
-    borderRadius: 999,
-  },
-  heroCount: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: PASTEL_THEME.ink,
-  },
-  heroAmount: {
-    fontSize: 34,
-    fontWeight: '800',
-    letterSpacing: -1,
-    color: PASTEL_THEME.ink,
-    marginBottom: 14,
-  },
-  splitBarTrack: {
-    height: 8,
-    borderRadius: 999,
-    backgroundColor: 'rgba(26, 27, 30, 0.12)',
-    flexDirection: 'row',
-    overflow: 'hidden',
-    marginBottom: 10,
-  },
-  splitBarPersonal: {
-    backgroundColor: PASTEL_THEME.ink,
-  },
-  splitBarSplit: {
-    backgroundColor: PASTEL_THEME.butter,
-  },
-  heroMetaRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    flexWrap: 'wrap',
-    gap: 8,
-  },
-  legendItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  legendDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-  },
-  legendText: {
-    fontSize: 12,
-    color: PASTEL_THEME.ink,
-    fontWeight: '700',
-  },
-  chartCard: {
-    backgroundColor: PASTEL_THEME.surface,
-    borderRadius: 22,
-    padding: 16,
-    borderWidth: 1,
-    borderColor: PASTEL_THEME.border,
-    marginBottom: 12,
-  },
-  stickyTrendWrapper: {
-    backgroundColor: PASTEL_THEME.bg,
-    paddingTop: 0,
-    paddingBottom: 12,
-  },
-  stickyTrendCard: {
-    marginBottom: 0,
-  },
-  chartHeaderRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 14,
-  },
-  chartTitle: {
-    fontSize: 16,
-    fontWeight: '800',
-    letterSpacing: -0.3,
-    color: PASTEL_THEME.textPrimary,
-  },
-  mediumHighlightPill: {
-    backgroundColor: PASTEL_THEME.butterSoft,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 999,
-  },
-  mediumHighlightText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: PASTEL_THEME.butterInk,
-  },
-  emptyChartText: {
-    fontSize: 13,
-    color: PASTEL_THEME.textMuted,
-    textAlign: 'center',
-    marginTop: 14,
-  },
-  categoryGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 10,
-    marginTop: 18,
-  },
-  catTile: {
-    width: '48%',
-    backgroundColor: PASTEL_THEME.bg,
-    borderRadius: 16,
-    padding: 12,
-    borderWidth: 1,
-    borderColor: PASTEL_THEME.border,
-  },
-  catPctBubble: {
-    alignSelf: 'flex-start',
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 999,
-    marginBottom: 10,
-  },
-  catPctText: {
-    fontSize: 12,
-    fontWeight: '800',
-    color: PASTEL_THEME.ink,
-  },
-  catTileBottom: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'baseline',
-    gap: 6,
-  },
-  catTileName: {
-    flex: 1,
-    fontSize: 13,
-    fontWeight: '700',
-    color: PASTEL_THEME.textPrimary,
-  },
-  catTileAmount: {
-    fontSize: 13,
-    fontWeight: '800',
-    color: PASTEL_THEME.textPrimary,
-    fontVariant: ['tabular-nums'],
-  },
-  barChartRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    justifyContent: 'space-between',
-    height: 116,
-    gap: 6,
-  },
-  trendHeaderRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    marginBottom: 10,
-    gap: 8,
-  },
-  trendTitle: {
-    fontSize: 16,
-    fontWeight: '800',
-    letterSpacing: -0.3,
-    color: PASTEL_THEME.textPrimary,
-  },
-  trendHeaderActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: 6,
-  },
-  weekPickerPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    backgroundColor: PASTEL_THEME.bg,
-    borderWidth: 1,
-    borderColor: PASTEL_THEME.border,
-    borderRadius: 999,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-  },
-  weekPickerPillActive: {
-    borderColor: PASTEL_THEME.ink,
-    backgroundColor: PASTEL_THEME.butterSoft,
-  },
-  weekPickerPillText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: PASTEL_THEME.ink,
-  },
-  dayFilterClearPill: {
-    backgroundColor: PASTEL_THEME.ink,
-    borderRadius: 999,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-  },
-  dayFilterClearText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: PASTEL_THEME.surface,
-  },
-  barCol: {
-    flex: 1,
-    alignItems: 'center',
-    height: '100%',
-  },
-  barColDimmed: {
-    opacity: 0.28,
-  },
-  barValue: {
-    fontSize: 9,
-    fontWeight: '700',
-    color: PASTEL_THEME.textSecondary,
-    marginBottom: 4,
-    height: 12,
-  },
-  barValueSelected: {
-    color: PASTEL_THEME.ink,
-    fontWeight: '800',
-  },
-  barTrack: {
-    flex: 1,
-    width: '66%',
-    justifyContent: 'flex-end',
-    backgroundColor: PASTEL_THEME.bg,
-    borderRadius: 8,
-    overflow: 'hidden',
-  },
-  barTrackInner: {
-    width: '100%',
-    height: '100%',
-    justifyContent: 'flex-end',
-  },
-  barFill: {
-    width: '100%',
-    borderRadius: 8,
-  },
-  barDay: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: PASTEL_THEME.textSecondary,
-    marginTop: 5,
-  },
-  barDaySelected: {
-    color: PASTEL_THEME.ink,
-    fontWeight: '800',
-  },
-  listHeading: {
-    fontSize: 18,
-    fontWeight: '800',
-    letterSpacing: -0.3,
-    color: PASTEL_THEME.textPrimary,
-    marginTop: 2,
-    marginBottom: 10,
-  },
-  emptyCard: {
-    backgroundColor: PASTEL_THEME.surface,
-    borderRadius: 18,
-    padding: 20,
-    borderWidth: 1,
-    borderColor: PASTEL_THEME.border,
-  },
-  emptyText: {
-    fontSize: 13,
-    lineHeight: 19,
-    color: PASTEL_THEME.textSecondary,
-    textAlign: 'center',
-  },
-  expenseCard: {
-    backgroundColor: PASTEL_THEME.surface,
-    borderRadius: 18,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: PASTEL_THEME.border,
-    marginBottom: 10,
-  },
-  cardPressed: {
-    transform: [{ scale: 0.98 }],
-    opacity: 0.9,
-  },
-  expenseTopRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    marginBottom: 6,
-    gap: 8,
-  },
-  expenseTags: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: 6,
-    flex: 1,
-  },
-  catBadge: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 999,
-  },
-  catBadgeText: {
-    fontSize: 11,
-    fontWeight: '800',
-  },
-  subBadge: {
-    backgroundColor: PASTEL_THEME.surfaceAlt,
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-    borderRadius: 999,
-  },
-  subBadgeText: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: PASTEL_THEME.textSecondary,
-  },
-  typeBadge: {
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 999,
-  },
-  typeBadgePersonal: {
-    backgroundColor: PASTEL_THEME.mintSoft,
-  },
-  typeBadgeSplit: {
-    backgroundColor: PASTEL_THEME.butterSoft,
-  },
-  typeBadgeText: {
-    fontSize: 10,
-    fontWeight: '800',
-  },
-  typeBadgeTextPersonal: {
-    color: PASTEL_THEME.mintDeep,
-  },
-  typeBadgeTextSplit: {
-    color: PASTEL_THEME.butterInk,
-  },
-  expenseNote: {
-    flex: 1,
-    fontSize: 12,
-    fontWeight: '600',
-    color: PASTEL_THEME.textSecondary,
-    lineHeight: 17,
-  },
-  expenseAmount: {
-    fontSize: 16,
-    fontWeight: '800',
-    color: PASTEL_THEME.textPrimary,
-    fontVariant: ['tabular-nums'],
-  },
-  expenseBottomRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    gap: 10,
-  },
-  expenseTime: {
-    fontSize: 11,
-    color: PASTEL_THEME.textMuted,
-    fontVariant: ['tabular-nums'],
-  },
-  modalCard: {
-    backgroundColor: PASTEL_THEME.bg,
-    borderTopLeftRadius: 26,
-    borderTopRightRadius: 26,
-    borderTopWidth: 1,
-    borderColor: PASTEL_THEME.border,
-    padding: 20,
-    maxHeight: '85%',
-  },
-  modalHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 8,
-  },
-  modalTitle: {
-    fontSize: 17,
-    fontWeight: '800',
-    color: PASTEL_THEME.textPrimary,
-    flex: 1,
-  },
-  modalAmount: {
-    fontSize: 30,
-    fontWeight: '800',
-    letterSpacing: -0.7,
-    color: PASTEL_THEME.textPrimary,
-    marginBottom: 4,
-  },
-  modalMeta: {
-    fontSize: 12,
-    color: PASTEL_THEME.textSecondary,
-    marginBottom: 14,
-  },
-  modalDetail: {
-    fontSize: 14,
-    color: PASTEL_THEME.textPrimary,
-    marginBottom: 8,
-  },
-  modalActionsRow: {
-    flexDirection: 'row',
-    gap: 10,
-    marginTop: 12,
-  },
-  editBtn: {
-    flex: 1,
-    backgroundColor: PASTEL_THEME.ink,
-    borderRadius: 14,
-    paddingVertical: 13,
-    alignItems: 'center',
-  },
-  editBtnText: {
-    color: PASTEL_THEME.surface,
-    fontSize: 14,
-    fontWeight: '800',
-  },
-  deleteBtn: {
-    flex: 1,
-    backgroundColor: PASTEL_THEME.dangerBg,
-    borderWidth: 1,
-    borderColor: PASTEL_THEME.dangerBorder,
-    borderRadius: 14,
-    paddingVertical: 13,
-    alignItems: 'center',
-  },
-  deleteBtnText: {
-    color: PASTEL_THEME.danger,
-    fontSize: 14,
-    fontWeight: '800',
-  },
-  dropdownBackdrop: {
-    flex: 1,
-  },
-  weekDropdownPanel: {
-    position: 'absolute',
-    backgroundColor: PASTEL_THEME.surface,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: PASTEL_THEME.borderStrong,
-    padding: 8,
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.14,
-    shadowRadius: 14,
-    elevation: 10,
-  },
-  weekDropdownHeading: {
-    fontSize: 11,
-    fontWeight: '800',
-    color: PASTEL_THEME.textMuted,
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-    paddingHorizontal: 8,
-    paddingTop: 4,
-    paddingBottom: 6,
-  },
-  weekDropdownScroll: {
-    flexGrow: 0,
-  },
-  weekDropdownItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: 9,
-    paddingHorizontal: 10,
-    borderRadius: 11,
-    gap: 10,
-  },
-  weekDropdownItemActive: {
-    backgroundColor: PASTEL_THEME.butterSoft,
-  },
-  weekDropdownItemLeft: {
-    flex: 1,
-  },
-  weekDropdownTitle: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: PASTEL_THEME.textPrimary,
-  },
-  weekDropdownTitleActive: {
-    color: PASTEL_THEME.butterInk,
-    fontWeight: '800',
-  },
-  weekDropdownSub: {
-    fontSize: 11,
-    color: PASTEL_THEME.textSecondary,
-    marginTop: 1,
-  },
-  weekDropdownAmount: {
-    fontSize: 12,
-    fontWeight: '800',
-    color: PASTEL_THEME.textPrimary,
-    fontVariant: ['tabular-nums'],
-  },
-  weekDropdownAmountZero: {
-    color: PASTEL_THEME.textMuted,
-    fontWeight: '600',
-  },
-  weekDropdownAmountActive: {
-    color: PASTEL_THEME.butterInk,
-  },
-});
+const createStyles = (theme) =>
+  StyleSheet.create({
+    container: {
+      flex: 1,
+    },
+    scrollContent: {
+      paddingBottom: 24,
+    },
+    periodRow: {
+      flexDirection: 'row',
+      justifyContent: 'space-around',
+      marginBottom: 12,
+      paddingHorizontal: 10,
+    },
+    periodTab: {
+      alignItems: 'center',
+      paddingVertical: 4,
+      paddingHorizontal: 10,
+    },
+    periodLabelRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+    },
+    periodText: {
+      fontSize: 14,
+      fontWeight: '600',
+      color: theme.textMuted,
+    },
+    periodTextActive: {
+      color: theme.textPrimary,
+      fontWeight: '800',
+    },
+    periodUnderline: {
+      marginTop: 4,
+      height: 2.5,
+      width: '100%',
+      borderRadius: 2,
+      backgroundColor: theme.ink,
+    },
+    mintHeroCard: {
+      backgroundColor: theme.heroBg,
+      borderRadius: 24,
+      padding: 20,
+      marginBottom: 12,
+      overflow: 'hidden',
+      position: 'relative',
+    },
+    heroCircleDecor: {
+      position: 'absolute',
+      right: -36,
+      top: -28,
+      width: 140,
+      height: 140,
+      borderRadius: 70,
+      borderWidth: 1.5,
+      borderColor: theme.isDark
+        ? 'rgba(255, 255, 255, 0.12)'
+        : 'rgba(26, 27, 30, 0.16)',
+    },
+    heroHeader: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      marginBottom: 6,
+    },
+    heroLabel: {
+      fontSize: 13,
+      fontWeight: '700',
+      color: theme.heroTextMuted,
+    },
+    heroCountPill: {
+      backgroundColor: theme.heroCountBg,
+      paddingHorizontal: 10,
+      paddingVertical: 3,
+      borderRadius: 999,
+    },
+    heroCount: {
+      fontSize: 11,
+      fontWeight: '700',
+      color: theme.heroText,
+    },
+    heroAmount: {
+      fontSize: 34,
+      fontWeight: '800',
+      letterSpacing: -1,
+      color: theme.heroText,
+      marginBottom: 14,
+    },
+    splitBarTrack: {
+      height: 8,
+      borderRadius: 999,
+      backgroundColor: theme.heroBarTrack,
+      flexDirection: 'row',
+      overflow: 'hidden',
+      marginBottom: 10,
+    },
+    splitBarPersonal: {
+      backgroundColor: theme.heroText,
+    },
+    splitBarSplit: {
+      backgroundColor: theme.butter,
+    },
+    heroMetaRow: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      flexWrap: 'wrap',
+      gap: 8,
+    },
+    legendItem: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+    },
+    legendDot: {
+      width: 8,
+      height: 8,
+      borderRadius: 4,
+    },
+    legendText: {
+      fontSize: 12,
+      color: theme.heroText,
+      fontWeight: '700',
+    },
+    chartCard: {
+      backgroundColor: theme.surface,
+      borderRadius: 22,
+      padding: 16,
+      borderWidth: 1,
+      borderColor: theme.border,
+      marginBottom: 12,
+    },
+    stickyTrendWrapper: {
+      backgroundColor: theme.bg,
+      paddingTop: 0,
+      paddingBottom: 12,
+    },
+    stickyTrendCard: {
+      marginBottom: 0,
+    },
+    chartHeaderRow: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      marginBottom: 14,
+    },
+    chartTitle: {
+      fontSize: 16,
+      fontWeight: '800',
+      letterSpacing: -0.3,
+      color: theme.textPrimary,
+    },
+    mediumHighlightPill: {
+      backgroundColor: theme.butterSoft,
+      paddingHorizontal: 10,
+      paddingVertical: 4,
+      borderRadius: 999,
+    },
+    mediumHighlightText: {
+      fontSize: 11,
+      fontWeight: '700',
+      color: theme.butterInk,
+    },
+    emptyChartText: {
+      fontSize: 13,
+      color: theme.textMuted,
+      textAlign: 'center',
+      marginTop: 14,
+    },
+    categoryGrid: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      justifyContent: 'space-between',
+      rowGap: 10,
+      marginTop: 18,
+    },
+    catTile: {
+      width: '48.5%',
+      backgroundColor: theme.bg,
+      borderRadius: 16,
+      padding: 12,
+      borderWidth: 1,
+      borderColor: theme.border,
+    },
+    catTileDimmed: {
+      opacity: 0.28,
+    },
+    catTileNameSelected: {
+      fontWeight: '800',
+    },
+    catPctBubble: {
+      alignSelf: 'flex-start',
+      paddingHorizontal: 10,
+      paddingVertical: 5,
+      borderRadius: 999,
+      marginBottom: 10,
+    },
+    catPctText: {
+      fontSize: 12,
+      fontWeight: '800',
+      color: theme.onPastel,
+    },
+    catTileBottom: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'baseline',
+      gap: 6,
+    },
+    catTileName: {
+      flex: 1,
+      fontSize: 13,
+      fontWeight: '700',
+      color: theme.textPrimary,
+    },
+    catTileAmount: {
+      fontSize: 13,
+      fontWeight: '800',
+      color: theme.textPrimary,
+      fontVariant: ['tabular-nums'],
+    },
+    barChartRow: {
+      flexDirection: 'row',
+      alignItems: 'flex-end',
+      justifyContent: 'space-between',
+      height: 116,
+      gap: 6,
+    },
+    trendHeaderRow: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      flexWrap: 'wrap',
+      marginBottom: 10,
+      gap: 8,
+    },
+    trendTitle: {
+      fontSize: 16,
+      fontWeight: '800',
+      letterSpacing: -0.3,
+      color: theme.textPrimary,
+    },
+    trendHeaderActions: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      flexWrap: 'wrap',
+      gap: 6,
+    },
+    weekPickerPill: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+      backgroundColor: theme.bg,
+      borderWidth: 1,
+      borderColor: theme.border,
+      borderRadius: 999,
+      paddingHorizontal: 10,
+      paddingVertical: 4,
+    },
+    weekPickerPillActive: {
+      borderColor: theme.chartHighlight,
+      backgroundColor: theme.butterSoft,
+    },
+    weekPickerPillText: {
+      fontSize: 11,
+      fontWeight: '700',
+      color: theme.ink,
+    },
+    dayFilterClearPill: {
+      backgroundColor: theme.ink,
+      borderRadius: 999,
+      paddingHorizontal: 10,
+      paddingVertical: 4,
+    },
+    dayFilterClearText: {
+      fontSize: 11,
+      fontWeight: '700',
+      color: theme.onInk,
+    },
+    barCol: {
+      flex: 1,
+      alignItems: 'center',
+      height: '100%',
+    },
+    barColDimmed: {
+      opacity: 0.28,
+    },
+    barValue: {
+      fontSize: 9,
+      fontWeight: '700',
+      color: theme.textSecondary,
+      marginBottom: 4,
+      height: 12,
+    },
+    barValueSelected: {
+      color: theme.chartHighlight,
+      fontWeight: '800',
+    },
+    barTrack: {
+      flex: 1,
+      width: '66%',
+      justifyContent: 'flex-end',
+      backgroundColor: theme.bg,
+      borderRadius: 8,
+      overflow: 'hidden',
+    },
+    barDay: {
+      fontSize: 11,
+      fontWeight: '700',
+      color: theme.textSecondary,
+      marginTop: 5,
+    },
+    barDaySelected: {
+      color: theme.chartHighlight,
+      fontWeight: '800',
+    },
+    transactionsHeaderRow: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      marginTop: 2,
+      marginBottom: 10,
+      gap: 8,
+    },
+    listHeading: {
+      fontSize: 18,
+      fontWeight: '800',
+      letterSpacing: -0.3,
+      color: theme.textPrimary,
+    },
+    emptyCard: {
+      backgroundColor: theme.surface,
+      borderRadius: 18,
+      padding: 20,
+      borderWidth: 1,
+      borderColor: theme.border,
+    },
+    emptyText: {
+      fontSize: 13,
+      lineHeight: 19,
+      color: theme.textSecondary,
+      textAlign: 'center',
+    },
+    expenseCard: {
+      backgroundColor: theme.surface,
+      borderRadius: 18,
+      padding: 14,
+      borderWidth: 1,
+      borderColor: theme.border,
+      marginBottom: 10,
+    },
+    cardPressed: {
+      transform: [{ scale: 0.98 }],
+      opacity: 0.9,
+    },
+    expenseTopRow: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'flex-start',
+      marginBottom: 6,
+      gap: 8,
+    },
+    expenseTags: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      flexWrap: 'wrap',
+      gap: 6,
+      flex: 1,
+    },
+    catBadge: {
+      paddingHorizontal: 10,
+      paddingVertical: 4,
+      borderRadius: 999,
+    },
+    catBadgeText: {
+      fontSize: 11,
+      fontWeight: '800',
+    },
+    subBadge: {
+      backgroundColor: theme.surfaceAlt,
+      paddingHorizontal: 9,
+      paddingVertical: 4,
+      borderRadius: 999,
+    },
+    subBadgeText: {
+      fontSize: 11,
+      fontWeight: '600',
+      color: theme.textSecondary,
+    },
+    typeBadge: {
+      paddingHorizontal: 8,
+      paddingVertical: 4,
+      borderRadius: 999,
+    },
+    typeBadgePersonal: {
+      backgroundColor: theme.mintSoft,
+    },
+    typeBadgeSplit: {
+      backgroundColor: theme.butterSoft,
+    },
+    typeBadgeText: {
+      fontSize: 10,
+      fontWeight: '800',
+    },
+    typeBadgeTextPersonal: {
+      color: theme.mintDeep,
+    },
+    typeBadgeTextSplit: {
+      color: theme.butterInk,
+    },
+    expenseNote: {
+      flex: 1,
+      fontSize: 12,
+      fontWeight: '600',
+      color: theme.textSecondary,
+      lineHeight: 17,
+    },
+    expenseAmount: {
+      fontSize: 16,
+      fontWeight: '800',
+      color: theme.textPrimary,
+      fontVariant: ['tabular-nums'],
+    },
+    expenseBottomRow: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      gap: 10,
+    },
+    expenseTime: {
+      fontSize: 11,
+      color: theme.textMuted,
+      fontVariant: ['tabular-nums'],
+    },
+    modalCard: {
+      backgroundColor: theme.bg,
+      borderTopLeftRadius: 26,
+      borderTopRightRadius: 26,
+      borderTopWidth: 1,
+      borderColor: theme.border,
+      padding: 20,
+      maxHeight: '85%',
+    },
+    modalHeader: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      marginBottom: 8,
+    },
+    modalTitle: {
+      fontSize: 17,
+      fontWeight: '800',
+      color: theme.textPrimary,
+      flex: 1,
+    },
+    modalAmount: {
+      fontSize: 30,
+      fontWeight: '800',
+      letterSpacing: -0.7,
+      color: theme.textPrimary,
+      marginBottom: 4,
+    },
+    modalMeta: {
+      fontSize: 12,
+      color: theme.textSecondary,
+      marginBottom: 14,
+    },
+    modalDetail: {
+      fontSize: 14,
+      color: theme.textPrimary,
+      marginBottom: 8,
+    },
+    modalActionsRow: {
+      flexDirection: 'row',
+      gap: 10,
+      marginTop: 12,
+    },
+    editBtn: {
+      flex: 1,
+      backgroundColor: theme.ink,
+      borderRadius: 14,
+      paddingVertical: 13,
+      alignItems: 'center',
+    },
+    editBtnText: {
+      color: theme.onInk,
+      fontSize: 14,
+      fontWeight: '800',
+    },
+    deleteBtn: {
+      flex: 1,
+      backgroundColor: theme.dangerBg,
+      borderWidth: 1,
+      borderColor: theme.dangerBorder,
+      borderRadius: 14,
+      paddingVertical: 13,
+      alignItems: 'center',
+    },
+    deleteBtnText: {
+      color: theme.danger,
+      fontSize: 14,
+      fontWeight: '800',
+    },
+    dropdownBackdrop: {
+      flex: 1,
+    },
+    weekDropdownPanel: {
+      position: 'absolute',
+      backgroundColor: theme.surface,
+      borderRadius: 16,
+      borderWidth: 1,
+      borderColor: theme.borderStrong,
+      padding: 8,
+      shadowColor: '#000000',
+      shadowOffset: { width: 0, height: 6 },
+      shadowOpacity: 0.14,
+      shadowRadius: 14,
+      elevation: 10,
+    },
+    weekDropdownHeading: {
+      fontSize: 11,
+      fontWeight: '800',
+      color: theme.textMuted,
+      textTransform: 'uppercase',
+      letterSpacing: 0.5,
+      paddingHorizontal: 8,
+      paddingTop: 4,
+      paddingBottom: 6,
+    },
+    weekDropdownScroll: {
+      flexGrow: 0,
+    },
+    weekDropdownItem: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingVertical: 9,
+      paddingHorizontal: 10,
+      borderRadius: 11,
+      gap: 10,
+    },
+    weekDropdownItemActive: {
+      backgroundColor: theme.butterSoft,
+    },
+    weekDropdownItemLeft: {
+      flex: 1,
+    },
+    weekDropdownTitle: {
+      fontSize: 13,
+      fontWeight: '700',
+      color: theme.textPrimary,
+    },
+    weekDropdownTitleActive: {
+      color: theme.butterInk,
+      fontWeight: '800',
+    },
+    weekDropdownSub: {
+      fontSize: 11,
+      color: theme.textSecondary,
+      marginTop: 1,
+    },
+    weekDropdownAmount: {
+      fontSize: 12,
+      fontWeight: '800',
+      color: theme.textPrimary,
+      fontVariant: ['tabular-nums'],
+    },
+    weekDropdownAmountZero: {
+      color: theme.textMuted,
+      fontWeight: '600',
+    },
+    weekDropdownAmountActive: {
+      color: theme.butterInk,
+    },
+  });

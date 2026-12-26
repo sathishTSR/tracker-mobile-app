@@ -8,7 +8,6 @@ import {
   PermissionsAndroid,
   Platform,
   Pressable,
-  StatusBar as RNStatusBar,
   StyleSheet,
   Text,
   View,
@@ -24,15 +23,16 @@ import {
   deleteStoredNotification,
   enableVaultPassphrase,
   exportAllData,
-  getAddedExpenseNotifications,
   getAllowedPackages,
   getCustomExtractors,
   getDecryptedExpenses,
-  getDecryptedNotifications,
   getDecryptedSplits,
+  getExpenseCategories,
   getInstalledApps,
   getListeningRules,
   getPendingExpenseNotifications,
+  getRecentNotifications,
+  getThemeMode,
   getVaultStatus,
   hasCompletedOnboarding,
   importAllData,
@@ -45,15 +45,19 @@ import {
   openNotificationListenerSettings,
   openOverlaySettings,
   removeVaultPassphrase,
+  resetExpenseCategories,
   resetVault,
   saveEncryptedExpense,
   saveEncryptedSplit,
   setAllowedPackages as saveAllowedPackages,
   setCustomExtractors as saveCustomExtractors,
+  setExpenseCategories,
+  setThemeMode,
   setListeningRules as saveListeningRules,
   setOnboardingCompleted,
   setupVaultPassphrase,
   setupVaultWithoutPassphrase,
+  triggerTestNotification,
   unlockVault,
 } from './modules/notification-listener';
 import { AppSettingsModal } from './src/components/AppSettingsModal';
@@ -66,7 +70,14 @@ import { OnboardingModal } from './src/components/OnboardingModal';
 import { SplitsTab } from './src/components/SplitsTab';
 import { VaultScreen } from './src/components/VaultScreen';
 import { APP_NAME } from './src/constants/appConfig';
-import { FONT_FAMILY, PASTEL_THEME } from './src/constants/theme';
+import { EXPENSE_CATEGORIES } from './src/constants/categories';
+import {
+  FONT_FAMILY,
+  FULL_SCREEN_TOP_PADDING,
+  ThemeProvider,
+  useAppTheme,
+  useThemedStyles,
+} from './src/constants/theme';
 import { triggerLayoutEase } from './src/utils/animations';
 import {
   createUniqueId,
@@ -93,7 +104,9 @@ function buildDraftFromNotification(notif) {
   };
 }
 
-export default function App() {
+function AppContent() {
+  const { theme, isDark } = useAppTheme();
+  const styles = useThemedStyles(createStyles);
   const [fontsLoaded] = useFonts({
     Nunito_800ExtraBold,
   });
@@ -120,10 +133,12 @@ export default function App() {
   const [customExtractors, setCustomExtractors] = useState(() =>
     nativeAvailable ? getCustomExtractors() : []
   );
+  const [categories, setCategories] = useState(() =>
+    nativeAvailable ? getExpenseCategories() : EXPENSE_CATEGORIES
+  );
   const [installedApps, setInstalledApps] = useState([]);
   const [loadingApps, setLoadingApps] = useState(false);
   const [pendingNotifications, setPendingNotifications] = useState([]);
-  const [addedNotifications, setAddedNotifications] = useState([]);
   const [recentNotifications, setRecentNotifications] = useState([]);
   const [expenses, setExpenses] = useState([]);
   const [splits, setSplits] = useState([]);
@@ -131,7 +146,6 @@ export default function App() {
   const [settingsVisible, setSettingsVisible] = useState(false);
   const [onboardingVisible, setOnboardingVisible] = useState(false);
   const [listenersVisible, setListenersVisible] = useState(false);
-  const [listenersTab, setListenersTab] = useState('pending');
   const [returnToListenersAfterPrompt, setReturnToListenersAfterPrompt] =
     useState(false);
   const [appsModalVisible, setAppsModalVisible] = useState(false);
@@ -201,19 +215,16 @@ export default function App() {
     if (!nativeAvailable) {
       return { pendingCount: 0 };
     }
-    const [pendingItems, addedItems, recentItems, expenseItems, splitItems] =
+    const [pendingItems, recentItems, expenseItems, splitItems] =
       await Promise.all([
         getPendingExpenseNotifications(),
-        getAddedExpenseNotifications(),
-        getDecryptedNotifications({ limit: 10, offset: 0 }),
+        getRecentNotifications(10),
         getDecryptedExpenses({ limit: 5000, offset: 0 }),
         getDecryptedSplits({ limit: 1000, offset: 0 }),
       ]);
 
     const validPending = Array.isArray(pendingItems) ? pendingItems : [];
-    const validAdded = Array.isArray(addedItems) ? addedItems : [];
     setPendingNotifications(validPending);
-    setAddedNotifications(validAdded);
     setRecentNotifications(Array.isArray(recentItems) ? recentItems : []);
     setExpenses(Array.isArray(expenseItems) ? expenseItems : []);
     setSplits(Array.isArray(splitItems) ? splitItems : []);
@@ -235,6 +246,7 @@ export default function App() {
     setOverlayEnabled(canDrawOverlays());
     setAllowedPackages(getAllowedPackages());
     setCustomExtractors(getCustomExtractors());
+    setCategories(getExpenseCategories());
     const normalizedRules = normalizeListeningRules(getListeningRules());
     if (normalizedRules.changed) {
       saveListeningRules(normalizedRules.rules);
@@ -249,7 +261,6 @@ export default function App() {
       }
     } else {
       setPendingNotifications([]);
-      setAddedNotifications([]);
       setRecentNotifications([]);
       setExpenses([]);
       setSplits([]);
@@ -334,6 +345,18 @@ export default function App() {
     setOnboardingVisible(false);
   };
 
+  const handleTriggerDemoNotification = async () => {
+    setOnboardingCompleted(true);
+    setOnboardingVisible(false);
+    setSettingsVisible(false);
+    const demoNotif = await triggerTestNotification();
+    await loadUnlockedData();
+    if (demoNotif) {
+      setReturnToListenersAfterPrompt(false);
+      setExpenseDraft(buildDraftFromNotification(demoNotif));
+    }
+  };
+
   const handleCreatePinInSettings = async (newPassphrase) => {
     const ok = await enableVaultPassphrase(newPassphrase);
     if (ok) {
@@ -368,7 +391,6 @@ export default function App() {
     lockVault();
     setExpenseDraft(null);
     setPendingNotifications([]);
-    setAddedNotifications([]);
     setRecentNotifications([]);
     setExpenses([]);
     setSplits([]);
@@ -379,7 +401,6 @@ export default function App() {
     await resetVault();
     setExpenseDraft(null);
     setPendingNotifications([]);
-    setAddedNotifications([]);
     setRecentNotifications([]);
     setExpenses([]);
     setSplits([]);
@@ -396,6 +417,18 @@ export default function App() {
       await syncAllState();
     }
     return result;
+  };
+
+  const handleSaveCategories = (nextCategories) => {
+    triggerLayoutEase();
+    const saved = setExpenseCategories(nextCategories);
+    setCategories(saved);
+  };
+
+  const handleResetCategories = () => {
+    triggerLayoutEase();
+    const defaults = resetExpenseCategories();
+    setCategories(defaults);
   };
 
   const handleTogglePackage = (packageName) => {
@@ -616,8 +649,9 @@ export default function App() {
     const { pendingCount } = await loadUnlockedData();
     if (returnToListenersAfterPrompt) {
       setReturnToListenersAfterPrompt(false);
-      setListenersTab(pendingCount > 0 ? 'pending' : 'added');
-      setListenersVisible(true);
+      if (pendingCount > 0) {
+        setListenersVisible(true);
+      }
     }
   };
 
@@ -633,8 +667,9 @@ export default function App() {
     const { pendingCount } = await loadUnlockedData();
     if (wasPromptingIgnored && returnToListenersAfterPrompt) {
       setReturnToListenersAfterPrompt(false);
-      setListenersTab(pendingCount > 0 ? 'pending' : 'added');
-      setListenersVisible(true);
+      if (pendingCount > 0) {
+        setListenersVisible(true);
+      }
     }
   };
 
@@ -719,7 +754,7 @@ export default function App() {
   const handleClearHistory = async () => {
     await clearStoredNotifications();
     setPendingNotifications([]);
-    setAddedNotifications([]);
+    setRecentNotifications([]);
     setVaultStatus(getVaultStatus());
   };
 
@@ -762,7 +797,6 @@ export default function App() {
   };
 
   const handleOpenListeners = () => {
-    setListenersTab(pendingNotifications.length > 0 ? 'pending' : 'added');
     setListenersVisible(true);
   };
 
@@ -770,8 +804,9 @@ export default function App() {
     setExpenseDraft(null);
     if (returnToListenersAfterPrompt) {
       setReturnToListenersAfterPrompt(false);
-      setListenersTab(pendingNotifications.length > 0 ? 'pending' : 'added');
-      setListenersVisible(true);
+      if (pendingNotifications.length > 0) {
+        setListenersVisible(true);
+      }
     }
   };
 
@@ -783,7 +818,7 @@ export default function App() {
 
   return (
     <View style={styles.container}>
-      <StatusBar style="dark" />
+      <StatusBar style={isDark ? 'light' : 'dark'} />
 
       <View style={styles.header}>
         <View style={styles.headerTopRow}>
@@ -825,7 +860,7 @@ export default function App() {
                 ]}
                 accessibilityLabel="Add Expense"
               >
-                <PlusIcon color={PASTEL_THEME.ink} size={20} />
+                <PlusIcon color={theme.ink} size={20} />
               </Pressable>
             </View>
           ) : null}
@@ -917,12 +952,14 @@ export default function App() {
             {activeTab === 'expenses' ? (
               <ExpensesTab
                 expenses={expenses}
+                categories={categories}
                 onEditExpense={openEditExpense}
                 onDeleteExpense={handleDeleteExpense}
               />
             ) : (
               <SplitsTab
                 splits={splits}
+                categories={categories}
                 onCreateSplit={handleCreateSplit}
                 onUpdateSplit={handleUpdateSplit}
                 onToggleParticipantPaid={handleToggleParticipantPaid}
@@ -941,7 +978,7 @@ export default function App() {
               ]}
               accessibilityLabel="Monitored Apps"
             >
-              <AppsGridIcon color={PASTEL_THEME.ink} size={20} />
+              <AppsGridIcon color={theme.onPastel} size={20} />
             </Pressable>
 
             <View
@@ -991,7 +1028,7 @@ export default function App() {
               ]}
               accessibilityLabel="Settings"
             >
-              <SettingsIcon color={PASTEL_THEME.bg} size={20} />
+              <SettingsIcon color={theme.dockIcon} size={20} />
             </Pressable>
           </View>
         </View>
@@ -1000,6 +1037,7 @@ export default function App() {
       <ExpensePromptModal
         visible={expenseDraft != null && vaultStatus.unlocked}
         draft={expenseDraft}
+        categories={categories}
         existingSplits={splits.filter((s) => !s.settled)}
         allSplits={splits}
         onClose={handleCloseExpensePrompt}
@@ -1018,10 +1056,7 @@ export default function App() {
 
       <ListenersModal
         visible={listenersVisible}
-        activeTab={listenersTab}
-        onTabChange={setListenersTab}
         pendingNotifications={pendingNotifications}
-        addedNotifications={addedNotifications}
         onClose={() => setListenersVisible(false)}
         onTrackExpenseFromNotification={handleTrackFromListeners}
         onIgnorePendingNotification={handleIgnorePendingNotification}
@@ -1035,6 +1070,7 @@ export default function App() {
         appsByPackage={appsByPackage}
         listeningRules={listeningRules}
         customExtractors={customExtractors}
+        categories={categories}
         recentNotifications={recentNotifications}
         listenerEnabled={listenerEnabled}
         overlayEnabled={overlayEnabled}
@@ -1057,6 +1093,8 @@ export default function App() {
         onResetAppData={handleResetAppData}
         onExportData={handleExportData}
         onImportData={handleImportData}
+        onSaveCategories={handleSaveCategories}
+        onResetCategories={handleResetCategories}
       />
 
       <OnboardingModal
@@ -1064,6 +1102,7 @@ export default function App() {
         listenerEnabled={listenerEnabled}
         overlayEnabled={overlayEnabled}
         onComplete={handleCompleteOnboarding}
+        onTriggerDemo={handleTriggerDemoNotification}
         onOpenListenerSettings={openNotificationListenerSettings}
         onOpenOverlaySettings={openOverlaySettings}
         onOpenAppInfoSettings={openAppInfoSettings}
@@ -1072,14 +1111,36 @@ export default function App() {
   );
 }
 
-const topPadding =
-  Platform.OS === 'android' ? (RNStatusBar.currentHeight || 24) + 12 : 56;
+export default function App() {
+  const nativeAvailable = isNotificationListenerAvailable();
+  const [initialThemeMode] = useState(() =>
+    nativeAvailable ? getThemeMode() : 'system'
+  );
 
-const styles = StyleSheet.create({
+  const handleThemeModeChange = useCallback(
+    (nextMode) => {
+      if (nativeAvailable) {
+        setThemeMode(nextMode);
+      }
+    },
+    [nativeAvailable]
+  );
+
+  return (
+    <ThemeProvider
+      initialMode={initialThemeMode}
+      onModeChange={handleThemeModeChange}
+    >
+      <AppContent />
+    </ThemeProvider>
+  );
+}
+
+const createStyles = (theme) => StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: PASTEL_THEME.bg,
-    paddingTop: topPadding,
+    backgroundColor: theme.bg,
+    paddingTop: FULL_SCREEN_TOP_PADDING,
     paddingHorizontal: 16,
   },
   header: {
@@ -1095,7 +1156,7 @@ const styles = StyleSheet.create({
     fontSize: 28,
     lineHeight: 34,
     letterSpacing: -0.6,
-    color: '#132238',
+    color: theme.brandTitle,
   },
   headerTitleNunito: {
     fontFamily: 'Nunito_800ExtraBold',
@@ -1105,10 +1166,10 @@ const styles = StyleSheet.create({
     fontSize: 26,
     fontWeight: '800',
     letterSpacing: -0.7,
-    color: PASTEL_THEME.textPrimary,
+    color: theme.textPrimary,
   },
   headerTitleAccent: {
-    color: '#36B597',
+    color: theme.brandAccent,
   },
   topRightActions: {
     flexDirection: 'row',
@@ -1120,14 +1181,14 @@ const styles = StyleSheet.create({
     height: 28,
     paddingHorizontal: 8,
     borderRadius: 14,
-    backgroundColor: PASTEL_THEME.butter,
+    backgroundColor: theme.butter,
     borderWidth: 1,
-    borderColor: PASTEL_THEME.borderStrong,
+    borderColor: theme.borderStrong,
     alignItems: 'center',
     justifyContent: 'center',
   },
   unreviewedCountText: {
-    color: PASTEL_THEME.ink,
+    color: theme.onPastel,
     fontSize: 13,
     fontWeight: '800',
     fontVariant: ['tabular-nums'],
@@ -1136,9 +1197,9 @@ const styles = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: 15,
-    backgroundColor: PASTEL_THEME.surface,
+    backgroundColor: theme.surface,
     borderWidth: 1,
-    borderColor: PASTEL_THEME.border,
+    borderColor: theme.border,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1151,9 +1212,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    backgroundColor: PASTEL_THEME.dangerBg,
+    backgroundColor: theme.dangerBg,
     borderWidth: 1,
-    borderColor: PASTEL_THEME.dangerBorder,
+    borderColor: theme.dangerBorder,
     borderRadius: 14,
     paddingHorizontal: 12,
     paddingVertical: 10,
@@ -1162,16 +1223,16 @@ const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 16,
     fontWeight: '600',
-    color: PASTEL_THEME.danger,
+    color: theme.danger,
   },
   overlayBanner: {
     marginTop: 10,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    backgroundColor: PASTEL_THEME.butterSoft,
+    backgroundColor: theme.butterSoft,
     borderWidth: 1,
-    borderColor: PASTEL_THEME.butter,
+    borderColor: theme.butter,
     borderRadius: 14,
     paddingHorizontal: 12,
     paddingVertical: 10,
@@ -1180,13 +1241,13 @@ const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 16,
     fontWeight: '700',
-    color: PASTEL_THEME.butterInk,
+    color: theme.butterInk,
   },
   bannerTextPress: {
     flex: 1,
   },
   bannerHelperBtn: {
-    backgroundColor: PASTEL_THEME.ink,
+    backgroundColor: theme.ink,
     borderRadius: 10,
     paddingHorizontal: 10,
     paddingVertical: 7,
@@ -1194,7 +1255,7 @@ const styles = StyleSheet.create({
   bannerHelperBtnText: {
     fontSize: 11,
     fontWeight: '800',
-    color: PASTEL_THEME.surface,
+    color: theme.onInk,
   },
   mainContent: {
     flex: 1,
@@ -1205,7 +1266,7 @@ const styles = StyleSheet.create({
   bottomDock: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: PASTEL_THEME.ink,
+    backgroundColor: theme.dockBg,
     borderRadius: 22,
     padding: 6,
     gap: 8,
@@ -1216,7 +1277,7 @@ const styles = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: 16,
-    backgroundColor: PASTEL_THEME.mint,
+    backgroundColor: theme.mint,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1224,7 +1285,7 @@ const styles = StyleSheet.create({
     flex: 1,
     flexDirection: 'row',
     position: 'relative',
-    backgroundColor: PASTEL_THEME.inkSoft,
+    backgroundColor: theme.dockTabBg,
     borderRadius: 16,
     padding: 4,
     height: 44,
@@ -1234,7 +1295,7 @@ const styles = StyleSheet.create({
     top: 4,
     bottom: 4,
     left: 4,
-    backgroundColor: PASTEL_THEME.butter,
+    backgroundColor: theme.butter,
     borderRadius: 12,
   },
   tabBtn: {
@@ -1246,37 +1307,37 @@ const styles = StyleSheet.create({
   tabText: {
     fontSize: 13,
     fontWeight: '600',
-    color: 'rgba(246, 244, 236, 0.72)',
+    color: theme.dockTextMuted,
   },
   tabTextActive: {
-    color: PASTEL_THEME.ink,
+    color: theme.onPastel,
     fontWeight: '800',
   },
   bottomSettingsBtn: {
     width: 44,
     height: 44,
     borderRadius: 16,
-    backgroundColor: PASTEL_THEME.inkSoft,
+    backgroundColor: theme.dockTabBg,
     alignItems: 'center',
     justifyContent: 'center',
   },
   unavailableCard: {
-    backgroundColor: PASTEL_THEME.surface,
+    backgroundColor: theme.surface,
     borderRadius: 20,
     padding: 20,
     borderWidth: 1,
-    borderColor: PASTEL_THEME.border,
+    borderColor: theme.border,
     marginTop: 20,
   },
   unavailableTitle: {
     fontSize: 17,
     fontWeight: '800',
-    color: PASTEL_THEME.textPrimary,
+    color: theme.textPrimary,
     marginBottom: 8,
   },
   unavailableBody: {
     fontSize: 14,
     lineHeight: 20,
-    color: PASTEL_THEME.textSecondary,
+    color: theme.textSecondary,
   },
 });

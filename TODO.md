@@ -14,7 +14,7 @@
 ## 2. Core Expense Management & Search
 - [ ] **Date & Time Picker in Expense Modal**: Allow picking/editing `spentAt` date and time when adding or editing an expense (currently defaults to `Date.now()` with no date/time control in `ExpensePromptModal.js`).
 - [ ] **Search & Filter Transactions**: Add a lightweight search bar on the Dashboard (`Transactions`) to filter by note, category, subcategory, merchant, or amount.
-- [ ] **Custom Categories & Subcategories**: Allow users to add, rename, reorder, and recolor categories/subcategories—and sync them with the native floating overlay (`ExpenseOverlayManager.kt`), which currently hardcodes `CATEGORIES`.
+- [x] **Custom Categories & Subcategories**: Added `Settings → Categories` (`CategoryManagerSection.js`) with create/edit/delete, custom colors & subcategories, live sync with the floating overlay (`ExpenseOverlayManager.kt`) + multi-select categories in overlay, and backward-compatible JSON export/import (`schemaVersion: 2`).
 - [ ] **Undo on Delete / Ignore**: Show a brief undo toast/bar after deleting an expense, deleting a split, or ignoring a pending notification instead of requiring immediate confirmation for low-risk actions.
 - [ ] **Swipe Actions on Cards**: Support swipe-to-ignore / swipe-to-track in `ListenersModal` and swipe-to-edit / swipe-to-delete on transaction pills.
 - [ ] **Duplicate / Quick-Repeat Expense**: Add a "Repeat" action in the expense detail sheet for recurring daily spends (tea, coffee, petrol, meals).
@@ -22,7 +22,7 @@
 ---
 
 ## 3. Dashboard & Analytics UX
-- [ ] **Tap Category Tile to Filter**: Tapping a category tile in **Spend Breakdown** should filter `Transactions` (and dim other category tiles, matching the 7-Day Spend Trend interaction).
+- [x] **Tap Category Tile to Filter**: Tapping any category tile in **Spend Breakdown** filters `Transactions` (and dims unselected category tiles at `0.28` opacity, matching the `7-Day Spend Trend` bar interaction) with a dismissible category pill on the `Transactions` header.
 - [ ] **Month Selector Dropdown**: Add a previous-months dropdown under the **Month** tab (mirroring the **Week** dropdown) so users can inspect past months without switching to `All`.
 - [ ] **Monthly / Weekly Budget Target**: Optional spend limit per week/month with a subtle progress indicator on the `Overall Spend` hero card.
 - [ ] **Period Comparison Indicator**: Show a compact delta badge on `Overall Spend` (e.g., `↓ 12% vs last week`) when viewing Week or Month.
@@ -41,8 +41,8 @@
 
 ## 5. Notification Rules & Floating Overlay
 - [x] **Overlay Bubble Position Helper in App**: Added `Settings → Popup` (`PopupHelperSection.js`) with live miniature preview, 6 quick snap corners/edges, full-screen 1:1 drag/tap placement confirmation, and a live native `WindowManager` preview bubble synced to `ExpenseOverlayManager.kt`.
-- [ ] **Overlay Note Default & Size (`ExpenseOverlayManager.kt`)**: Clear `initialText = draft.title` so the Note field starts empty (matching `ExpensePromptModal.js`), and make the Note `EditText` taller/multi-line (`minLines = 3` / `4`) for easier typing.
-- [ ] **Tracked Items Still Listed in Listeners (`ListenersModal`)**: Decide/fix whether expenses saved from the overlay (`expenseStatus = "tracked"`) should be removed from `Listeners` or hidden/archived from the `Added` list once saved (and verify badge/pending sync after overlay save).
+- [x] **Overlay Note Default & Size (`ExpenseOverlayManager.kt`)**: Cleared `initialText = draft.title` so the Note field starts empty with `"Add a note..."` hint and multi-line taller `EditText` (`minLines = 3`, `maxLines = 5`).
+- [x] **Tracked Items Still Listed in Listeners (`ListenersModal`)**: Removed the `Added` tab from `ListenersModal` so expenses saved via the floating popup or Listeners disappear from Listeners (`expenseStatus = "tracked"` remains in SQLite for `Last 10 Notifications` & backup compatibility), and strengthened duplicate notification suppression across re-posts/restarts.
 - [ ] **Rule Dry-Run / Test Mode**: Let users test a keyword rule + amount extractor against their stored notification history before saving to verify it matches the right alerts.
 - [ ] **Sender Auto-Suggestions**: Pre-fill or suggest recent senders seen in stored notifications when adding `Sender to Track` chips in the Rule Editor.
 - [ ] **Batch Actions in Listeners Modal**: Multi-select or "Track All Detected" / filter by app in Pending Notifications.
@@ -60,7 +60,7 @@
 ---
 
 ## 7. Visual Polish, Dark Mode & Release Readiness
-- [ ] **In-App Dark Theme**: Implement full Dark Theme support in `theme.js` (system/manual toggle) matching the dark-emerald app icon and `app.json` `"userInterfaceStyle": "dark"`.
+- [x] **In-App Dark Theme**: Implemented full Dark Theme support in `theme.js` (`ThemeProvider`, `System`/`Light`/`Dark` selector in Settings), matching dark splash (`values-night/colors.xml`), `app.json` `"userInterfaceStyle": "automatic"`, and native overlay palette (`ExpenseOverlayManager.kt`).
 - [ ] **Smaller Phone-Only Release APK**: Add ABI split or `arm64-v8a` / `armeabi-v7a` release profile (~22–32 MB instead of ~67 MB with emulator `x86`/`x86_64` libs) for faster sharing.
-- [ ] **Play Internal Testing / Signing Setup**: Configure release keystore signing (outside `debug.keystore`) and `.aab` (`bundleRelease`) checklist for distributing via Google Play Internal Testing without Android Restricted Settings blocks.
+- [x] **Play Internal Testing / Signing Setup**: Configured release keystore signing in `android/app/build.gradle` + `android/keystore.properties.example` (outside `debug.keystore`) for signed APKs and `.aab` (`bundleRelease`) via Android Studio or Gradle.
 - [ ] **Automated Tests**: Add unit tests for rule matching (`NotificationRuleMatcher`), SQLite migrations (`NotificationVaultDb`), backup import/export backward compatibility, and split share rounding.

@@ -9,6 +9,7 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { useKeyboardHeight } from '../utils/keyboard';
+import { FULL_SCREEN_TOP_PADDING } from '../constants/theme';
 
 export function SmoothBottomSheetModal({
   visible,
@@ -23,7 +24,10 @@ export function SmoothBottomSheetModal({
   const openStartedRef = useRef(visible);
   const keyboardHeight = useKeyboardHeight();
   const { height: windowHeight } = useWindowDimensions();
-  const availableHeight = Math.max(240, windowHeight - keyboardHeight - 36);
+  const availableHeight = Math.max(
+    240,
+    windowHeight - keyboardHeight - FULL_SCREEN_TOP_PADDING
+  );
 
   if (visible !== prevVisible) {
     setPrevVisible(visible);

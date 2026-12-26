@@ -1,17 +1,19 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Image,
-  Platform,
   Pressable,
   ScrollView,
-  StatusBar as RNStatusBar,
   StyleSheet,
   Text,
   View,
   useWindowDimensions,
 } from 'react-native';
 import { APP_NAME } from '../constants/appConfig';
-import { PASTEL_THEME } from '../constants/theme';
+import {
+  FULL_SCREEN_BOTTOM_PADDING,
+  FULL_SCREEN_TOP_PADDING,
+  useThemedStyles,
+} from '../constants/theme';
 import { SmoothBottomSheetModal } from './SmoothBottomSheetModal';
 
 const ONBOARDING_STEPS = [
@@ -51,6 +53,14 @@ const ONBOARDING_STEPS = [
     tipLabel: 'SAVE OR MOVE DATA',
     tip: 'Open Settings → Backup anytime to save a copy of your expenses, splits, and rules.',
   },
+  {
+    key: 'try-demo',
+    title: 'Try a Sample Expense',
+    summary:
+      'See how it works right now. Trigger a sample payment alert and try saving or ignoring it on the Home screen.',
+    tipLabel: 'YOUR CHOICE',
+    tip: 'Tap Save Expense to test your dashboard, or tap Ignore to skip straight to a clean Home screen.',
+  },
 ];
 
 export function OnboardingModal({
@@ -58,15 +68,32 @@ export function OnboardingModal({
   listenerEnabled,
   overlayEnabled,
   onComplete,
+  onTriggerDemo,
   onOpenListenerSettings,
   onOpenOverlaySettings,
   onOpenAppInfoSettings,
 }) {
+  const styles = useThemedStyles(createStyles);
   const [stepIndex, setStepIndex] = useState(0);
+  const [prevVisible, setPrevVisible] = useState(visible);
   const { width: windowWidth } = useWindowDimensions();
   const pageWidth = Math.max(1, windowWidth);
   const pagerRef = useRef(null);
   const targetStepRef = useRef(null);
+
+  if (visible !== prevVisible) {
+    setPrevVisible(visible);
+    if (visible) {
+      setStepIndex(0);
+    }
+  }
+
+  useEffect(() => {
+    if (visible) {
+      targetStepRef.current = null;
+      pagerRef.current?.scrollTo({ x: 0, y: 0, animated: false });
+    }
+  }, [visible]);
 
   const goToStep = (nextIndex, animated = true) => {
     const clamped = Math.max(0, Math.min(ONBOARDING_STEPS.length - 1, nextIndex));
@@ -110,8 +137,6 @@ export function OnboardingModal({
 
   const handleFinish = () => {
     targetStepRef.current = null;
-    setStepIndex(0);
-    pagerRef.current?.scrollTo({ x: 0, y: 0, animated: false });
     onComplete?.();
   };
 
@@ -163,13 +188,29 @@ export function OnboardingModal({
             style={{ width: pageWidth }}
             contentContainerStyle={styles.scrollBody}
           >
-            <View style={styles.imageCard}>
-              <Image
-                source={step.image}
-                style={styles.illustration}
-                resizeMode="cover"
-              />
-            </View>
+            {step.image ? (
+              <View style={styles.imageCard}>
+                <Image
+                  source={step.image}
+                  style={styles.illustration}
+                  resizeMode="cover"
+                />
+              </View>
+            ) : (
+              <View style={styles.demoPreviewCard}>
+                <View style={styles.demoNotifHeader}>
+                  <View style={styles.demoAppBadge}>
+                    <Text style={styles.demoAppBadgeText}>Messages</Text>
+                  </View>
+                  <Text style={styles.demoTimestamp}>Sample Alert • Now</Text>
+                </View>
+                <Text style={styles.demoSender}>
+                  Impressing Someone Who Doesn&apos;t Care
+                </Text>
+                <Text style={styles.demoAmount}>Rs. 1,500</Text>
+                <Text style={styles.demoMessage}>Debited for Shopping</Text>
+              </View>
+            )}
 
             <Text style={styles.title}>{step.title}</Text>
             <Text style={styles.summary}>{step.summary}</Text>
@@ -178,6 +219,20 @@ export function OnboardingModal({
               <Text style={styles.tipLabel}>{step.tipLabel}</Text>
               <Text style={styles.tipText}>{step.tip}</Text>
             </View>
+
+            {step.key === 'try-demo' ? (
+              <Pressable
+                onPress={onTriggerDemo}
+                style={({ pressed }) => [
+                  styles.demoTriggerBtn,
+                  pressed && styles.pressed,
+                ]}
+              >
+                <Text style={styles.demoTriggerBtnText}>
+                  Try Sample Expense
+                </Text>
+              </Pressable>
+            ) : null}
 
             {step.key === 'permissions' ? (
               <View style={styles.quickActionsWrap}>
@@ -297,196 +352,253 @@ export function OnboardingModal({
   );
 }
 
-const topPadding =
-  Platform.OS === 'android' ? (RNStatusBar.currentHeight || 24) + 12 : 56;
-
-const styles = StyleSheet.create({
-  sheet: {
-    flex: 1,
-    backgroundColor: PASTEL_THEME.bg,
-    paddingHorizontal: 24,
-    paddingTop: topPadding,
-    paddingBottom: 24,
-  },
-  topRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 18,
-  },
-  stepPill: {
-    backgroundColor: PASTEL_THEME.mintSoft,
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-    borderRadius: 999,
-  },
-  stepPillText: {
-    fontSize: 12,
-    fontWeight: '700',
-    letterSpacing: 0.2,
-    color: PASTEL_THEME.mintDeep,
-  },
-  skipBtn: {
-    backgroundColor: PASTEL_THEME.surfaceAlt,
-    borderRadius: 999,
-    paddingHorizontal: 14,
-    paddingVertical: 6,
-  },
-  skipText: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: PASTEL_THEME.textSecondary,
-  },
-  pager: {
-    flex: 1,
-    marginHorizontal: -24,
-  },
-  scrollBody: {
-    paddingHorizontal: 24,
-    paddingBottom: 20,
-  },
-  imageCard: {
-    backgroundColor: PASTEL_THEME.surface,
-    borderRadius: 22,
-    borderWidth: 1,
-    borderColor: PASTEL_THEME.border,
-    overflow: 'hidden',
-    marginBottom: 24,
-  },
-  illustration: {
-    width: '100%',
-    height: 248,
-  },
-  title: {
-    fontSize: 26,
-    lineHeight: 32,
-    fontWeight: '800',
-    letterSpacing: -0.6,
-    color: PASTEL_THEME.textPrimary,
-    marginBottom: 10,
-  },
-  summary: {
-    fontSize: 16,
-    lineHeight: 24,
-    fontWeight: '400',
-    color: PASTEL_THEME.textSecondary,
-    marginBottom: 20,
-  },
-  tipBox: {
-    backgroundColor: PASTEL_THEME.surface,
-    borderRadius: 16,
-    padding: 16,
-    borderWidth: 1,
-    borderColor: PASTEL_THEME.border,
-    marginBottom: 16,
-  },
-  tipLabel: {
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 0.8,
-    color: PASTEL_THEME.textMuted,
-    marginBottom: 6,
-  },
-  tipText: {
-    fontSize: 14,
-    lineHeight: 21,
-    color: PASTEL_THEME.textPrimary,
-    fontWeight: '600',
-  },
-  quickActionsWrap: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 10,
-    marginTop: 2,
-  },
-  permChip: {
-    borderRadius: 999,
-    borderWidth: 1,
-    paddingHorizontal: 14,
-    paddingVertical: 9,
-  },
-  permChipDone: {
-    backgroundColor: PASTEL_THEME.mintSoft,
-    borderColor: PASTEL_THEME.mint,
-  },
-  permChipPending: {
-    backgroundColor: PASTEL_THEME.dangerBg,
-    borderColor: PASTEL_THEME.dangerBorder,
-  },
-  permChipText: {
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  permChipTextDone: {
-    color: PASTEL_THEME.mintDeep,
-  },
-  permChipTextPending: {
-    color: PASTEL_THEME.danger,
-  },
-  appInfoChip: {
-    backgroundColor: PASTEL_THEME.butterSoft,
-    borderWidth: 1,
-    borderColor: PASTEL_THEME.butter,
-    borderRadius: 999,
-    paddingHorizontal: 14,
-    paddingVertical: 9,
-  },
-  appInfoChipText: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: PASTEL_THEME.butterInk,
-  },
-  footer: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingTop: 14,
-    borderTopWidth: 1,
-    borderTopColor: PASTEL_THEME.border,
-  },
-  dotsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 7,
-  },
-  dot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: PASTEL_THEME.borderStrong,
-  },
-  dotActive: {
-    width: 22,
-    backgroundColor: PASTEL_THEME.ink,
-  },
-  navBtns: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  backBtn: {
-    backgroundColor: PASTEL_THEME.surfaceAlt,
-    borderRadius: 14,
-    paddingHorizontal: 18,
-    paddingVertical: 12,
-  },
-  backBtnText: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: PASTEL_THEME.textSecondary,
-  },
-  nextBtn: {
-    backgroundColor: PASTEL_THEME.ink,
-    borderRadius: 14,
-    paddingHorizontal: 22,
-    paddingVertical: 12,
-  },
-  nextBtnText: {
-    fontSize: 15,
-    fontWeight: '800',
-    color: PASTEL_THEME.surface,
-  },
-  pressed: {
-    opacity: 0.85,
-  },
-});
+const createStyles = (theme) =>
+  StyleSheet.create({
+    sheet: {
+      flex: 1,
+      backgroundColor: theme.bg,
+      paddingHorizontal: 24,
+      paddingTop: FULL_SCREEN_TOP_PADDING,
+      paddingBottom: FULL_SCREEN_BOTTOM_PADDING,
+    },
+    topRow: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      marginBottom: 18,
+    },
+    stepPill: {
+      backgroundColor: theme.mintSoft,
+      paddingHorizontal: 12,
+      paddingVertical: 5,
+      borderRadius: 999,
+    },
+    stepPillText: {
+      fontSize: 12,
+      fontWeight: '700',
+      letterSpacing: 0.2,
+      color: theme.mintDeep,
+    },
+    skipBtn: {
+      backgroundColor: theme.surfaceAlt,
+      borderRadius: 999,
+      paddingHorizontal: 14,
+      paddingVertical: 6,
+    },
+    skipText: {
+      fontSize: 13,
+      fontWeight: '700',
+      color: theme.textSecondary,
+    },
+    pager: {
+      flex: 1,
+      marginHorizontal: -24,
+    },
+    scrollBody: {
+      paddingHorizontal: 24,
+      paddingBottom: 20,
+    },
+    imageCard: {
+      backgroundColor: theme.surface,
+      borderRadius: 22,
+      borderWidth: 1,
+      borderColor: theme.border,
+      overflow: 'hidden',
+      marginBottom: 24,
+    },
+    illustration: {
+      width: '100%',
+      height: 248,
+    },
+    demoPreviewCard: {
+      backgroundColor: theme.surface,
+      borderRadius: 22,
+      borderWidth: 1,
+      borderColor: theme.border,
+      padding: 20,
+      marginBottom: 24,
+    },
+    demoNotifHeader: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      marginBottom: 12,
+    },
+    demoAppBadge: {
+      backgroundColor: theme.butterSoft,
+      borderRadius: 999,
+      paddingHorizontal: 10,
+      paddingVertical: 4,
+    },
+    demoAppBadgeText: {
+      fontSize: 12,
+      fontWeight: '800',
+      color: theme.butterInk,
+    },
+    demoTimestamp: {
+      fontSize: 12,
+      fontWeight: '600',
+      color: theme.textMuted,
+    },
+    demoSender: {
+      fontSize: 15,
+      fontWeight: '700',
+      color: theme.textPrimary,
+      marginBottom: 6,
+    },
+    demoAmount: {
+      fontSize: 22,
+      fontWeight: '800',
+      color: theme.mintDeep,
+      marginBottom: 2,
+    },
+    demoMessage: {
+      fontSize: 15,
+      fontWeight: '600',
+      color: theme.textSecondary,
+    },
+    demoTriggerBtn: {
+      backgroundColor: theme.mintDeep,
+      borderRadius: 16,
+      paddingVertical: 15,
+      alignItems: 'center',
+      marginTop: 4,
+    },
+    demoTriggerBtnText: {
+      fontSize: 16,
+      fontWeight: '800',
+      color: theme.onMintDeep,
+    },
+    title: {
+      fontSize: 26,
+      lineHeight: 32,
+      fontWeight: '800',
+      letterSpacing: -0.6,
+      color: theme.textPrimary,
+      marginBottom: 10,
+    },
+    summary: {
+      fontSize: 16,
+      lineHeight: 24,
+      fontWeight: '400',
+      color: theme.textSecondary,
+      marginBottom: 20,
+    },
+    tipBox: {
+      backgroundColor: theme.surface,
+      borderRadius: 16,
+      padding: 16,
+      borderWidth: 1,
+      borderColor: theme.border,
+      marginBottom: 16,
+    },
+    tipLabel: {
+      fontSize: 11,
+      fontWeight: '800',
+      letterSpacing: 0.8,
+      color: theme.textMuted,
+      marginBottom: 6,
+    },
+    tipText: {
+      fontSize: 14,
+      lineHeight: 21,
+      color: theme.textPrimary,
+      fontWeight: '600',
+    },
+    quickActionsWrap: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: 10,
+      marginTop: 2,
+    },
+    permChip: {
+      borderRadius: 999,
+      borderWidth: 1,
+      paddingHorizontal: 14,
+      paddingVertical: 9,
+    },
+    permChipDone: {
+      backgroundColor: theme.mintSoft,
+      borderColor: theme.mint,
+    },
+    permChipPending: {
+      backgroundColor: theme.dangerBg,
+      borderColor: theme.dangerBorder,
+    },
+    permChipText: {
+      fontSize: 13,
+      fontWeight: '700',
+    },
+    permChipTextDone: {
+      color: theme.mintDeep,
+    },
+    permChipTextPending: {
+      color: theme.danger,
+    },
+    appInfoChip: {
+      backgroundColor: theme.butterSoft,
+      borderWidth: 1,
+      borderColor: theme.butter,
+      borderRadius: 999,
+      paddingHorizontal: 14,
+      paddingVertical: 9,
+    },
+    appInfoChipText: {
+      fontSize: 13,
+      fontWeight: '700',
+      color: theme.butterInk,
+    },
+    footer: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      paddingTop: 14,
+      borderTopWidth: 1,
+      borderTopColor: theme.border,
+    },
+    dotsRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 7,
+    },
+    dot: {
+      width: 8,
+      height: 8,
+      borderRadius: 4,
+      backgroundColor: theme.borderStrong,
+    },
+    dotActive: {
+      width: 22,
+      backgroundColor: theme.ink,
+    },
+    navBtns: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+    },
+    backBtn: {
+      backgroundColor: theme.surfaceAlt,
+      borderRadius: 14,
+      paddingHorizontal: 18,
+      paddingVertical: 12,
+    },
+    backBtnText: {
+      fontSize: 15,
+      fontWeight: '700',
+      color: theme.textSecondary,
+    },
+    nextBtn: {
+      backgroundColor: theme.ink,
+      borderRadius: 14,
+      paddingHorizontal: 22,
+      paddingVertical: 12,
+    },
+    nextBtnText: {
+      fontSize: 15,
+      fontWeight: '800',
+      color: theme.onInk,
+    },
+    pressed: {
+      opacity: 0.85,
+    },
+  });

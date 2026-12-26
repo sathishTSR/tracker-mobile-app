@@ -8,7 +8,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { PASTEL_THEME } from '../constants/theme';
+import { useAppTheme, useThemedStyles } from '../constants/theme';
 import { scrollInputIntoView, useKeyboardHeight } from '../utils/keyboard';
 import { ThemedConfirmModal } from './ThemedConfirmModal';
 
@@ -20,6 +20,8 @@ export function VaultScreen({
   onUnlock,
   onResetVault,
 }) {
+  const { theme } = useAppTheme();
+  const styles = useThemedStyles(createStyles);
   const [passphrase, setPassphrase] = useState('');
   const [confirmPassphrase, setConfirmPassphrase] = useState('');
   const [showSecret, setShowSecret] = useState(false);
@@ -107,7 +109,7 @@ export function VaultScreen({
               }}
               onFocus={(e) => scrollInputIntoView(scrollRef, e)}
               placeholder="Minimum 4 characters"
-              placeholderTextColor={PASTEL_THEME.textMuted}
+              placeholderTextColor={theme.textMuted}
               secureTextEntry={!showSecret}
               autoCapitalize="none"
               autoCorrect={false}
@@ -134,7 +136,7 @@ export function VaultScreen({
               }}
               onFocus={(e) => scrollInputIntoView(scrollRef, e)}
               placeholder="Re-enter PIN or passphrase"
-              placeholderTextColor={PASTEL_THEME.textMuted}
+              placeholderTextColor={theme.textMuted}
               secureTextEntry={!showSecret}
               autoCapitalize="none"
               autoCorrect={false}
@@ -156,7 +158,7 @@ export function VaultScreen({
           ]}
         >
           {busy ? (
-            <ActivityIndicator color={PASTEL_THEME.surface} />
+            <ActivityIndicator color={theme.onInk} />
           ) : (
             <Text style={styles.primaryBtnText}>
               {configured ? 'Unlock' : 'Set PIN & Continue'}
@@ -205,146 +207,147 @@ export function VaultScreen({
   );
 }
 
-const styles = StyleSheet.create({
-  scroll: {
-    flex: 1,
-  },
-  container: {
-    flexGrow: 1,
-    justifyContent: 'center',
-    paddingVertical: 16,
-  },
-  card: {
-    backgroundColor: PASTEL_THEME.surface,
-    borderRadius: 24,
-    padding: 22,
-    borderWidth: 1,
-    borderColor: PASTEL_THEME.border,
-  },
-  highlightPill: {
-    alignSelf: 'flex-start',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 7,
-    backgroundColor: PASTEL_THEME.mintSoft,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 999,
-    marginBottom: 12,
-  },
-  accentDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 4,
-    backgroundColor: PASTEL_THEME.mintDeep,
-  },
-  eyebrow: {
-    fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 1.1,
-    color: PASTEL_THEME.mintDeep,
-  },
-  title: {
-    fontSize: 25,
-    fontWeight: '800',
-    letterSpacing: -0.6,
-    color: PASTEL_THEME.textPrimary,
-    marginBottom: 8,
-  },
-  subtitle: {
-    fontSize: 14,
-    lineHeight: 20,
-    color: PASTEL_THEME.textSecondary,
-    marginBottom: 20,
-  },
-  inputGroup: {
-    marginBottom: 14,
-  },
-  label: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: PASTEL_THEME.textSecondary,
-    marginBottom: 6,
-  },
-  inputRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: PASTEL_THEME.bg,
-    borderWidth: 1,
-    borderColor: PASTEL_THEME.borderStrong,
-    borderRadius: 14,
-  },
-  input: {
-    flex: 1,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    fontSize: 15,
-    fontWeight: '600',
-    color: PASTEL_THEME.textPrimary,
-  },
-  standaloneInput: {
-    flex: 0,
-    backgroundColor: PASTEL_THEME.bg,
-    borderWidth: 1,
-    borderColor: PASTEL_THEME.borderStrong,
-    borderRadius: 14,
-  },
-  toggleBtn: {
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-  },
-  toggleText: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: PASTEL_THEME.textSecondary,
-  },
-  errorText: {
-    color: PASTEL_THEME.danger,
-    fontSize: 13,
-    fontWeight: '600',
-    marginBottom: 12,
-  },
-  primaryBtn: {
-    backgroundColor: PASTEL_THEME.ink,
-    borderRadius: 14,
-    paddingVertical: 14,
-    alignItems: 'center',
-    marginTop: 4,
-  },
-  primaryBtnText: {
-    color: PASTEL_THEME.surface,
-    fontSize: 15,
-    fontWeight: '800',
-  },
-  btnDisabled: {
-    opacity: 0.6,
-  },
-  btnPressed: {
-    transform: [{ scale: 0.98 }],
-    opacity: 0.9,
-  },
-  resetBtn: {
-    marginTop: 14,
-    alignItems: 'center',
-    paddingVertical: 6,
-  },
-  resetBtnText: {
-    fontSize: 13,
-    color: PASTEL_THEME.danger,
-    fontWeight: '700',
-  },
-  skipBtn: {
-    marginTop: 12,
-    backgroundColor: PASTEL_THEME.surfaceAlt,
-    borderWidth: 1,
-    borderColor: PASTEL_THEME.borderStrong,
-    borderRadius: 14,
-    paddingVertical: 13,
-    alignItems: 'center',
-  },
-  skipBtnText: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: PASTEL_THEME.textSecondary,
-  },
-});
+const createStyles = (theme) =>
+  StyleSheet.create({
+    scroll: {
+      flex: 1,
+    },
+    container: {
+      flexGrow: 1,
+      justifyContent: 'center',
+      paddingVertical: 16,
+    },
+    card: {
+      backgroundColor: theme.surface,
+      borderRadius: 24,
+      padding: 22,
+      borderWidth: 1,
+      borderColor: theme.border,
+    },
+    highlightPill: {
+      alignSelf: 'flex-start',
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 7,
+      backgroundColor: theme.mintSoft,
+      paddingHorizontal: 10,
+      paddingVertical: 5,
+      borderRadius: 999,
+      marginBottom: 12,
+    },
+    accentDot: {
+      width: 7,
+      height: 7,
+      borderRadius: 4,
+      backgroundColor: theme.mintDeep,
+    },
+    eyebrow: {
+      fontSize: 10,
+      fontWeight: '800',
+      letterSpacing: 1.1,
+      color: theme.mintDeep,
+    },
+    title: {
+      fontSize: 25,
+      fontWeight: '800',
+      letterSpacing: -0.6,
+      color: theme.textPrimary,
+      marginBottom: 8,
+    },
+    subtitle: {
+      fontSize: 14,
+      lineHeight: 20,
+      color: theme.textSecondary,
+      marginBottom: 20,
+    },
+    inputGroup: {
+      marginBottom: 14,
+    },
+    label: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: theme.textSecondary,
+      marginBottom: 6,
+    },
+    inputRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: theme.bg,
+      borderWidth: 1,
+      borderColor: theme.borderStrong,
+      borderRadius: 14,
+    },
+    input: {
+      flex: 1,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+      fontSize: 15,
+      fontWeight: '600',
+      color: theme.textPrimary,
+    },
+    standaloneInput: {
+      flex: 0,
+      backgroundColor: theme.bg,
+      borderWidth: 1,
+      borderColor: theme.borderStrong,
+      borderRadius: 14,
+    },
+    toggleBtn: {
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+    },
+    toggleText: {
+      fontSize: 13,
+      fontWeight: '700',
+      color: theme.textSecondary,
+    },
+    errorText: {
+      color: theme.danger,
+      fontSize: 13,
+      fontWeight: '600',
+      marginBottom: 12,
+    },
+    primaryBtn: {
+      backgroundColor: theme.ink,
+      borderRadius: 14,
+      paddingVertical: 14,
+      alignItems: 'center',
+      marginTop: 4,
+    },
+    primaryBtnText: {
+      color: theme.onInk,
+      fontSize: 15,
+      fontWeight: '800',
+    },
+    btnDisabled: {
+      opacity: 0.6,
+    },
+    btnPressed: {
+      transform: [{ scale: 0.98 }],
+      opacity: 0.9,
+    },
+    resetBtn: {
+      marginTop: 14,
+      alignItems: 'center',
+      paddingVertical: 6,
+    },
+    resetBtnText: {
+      fontSize: 13,
+      color: theme.danger,
+      fontWeight: '700',
+    },
+    skipBtn: {
+      marginTop: 12,
+      backgroundColor: theme.surfaceAlt,
+      borderWidth: 1,
+      borderColor: theme.borderStrong,
+      borderRadius: 14,
+      paddingVertical: 13,
+      alignItems: 'center',
+    },
+    skipBtnText: {
+      fontSize: 14,
+      fontWeight: '700',
+      color: theme.textSecondary,
+    },
+  });

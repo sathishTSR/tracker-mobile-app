@@ -9,7 +9,12 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { PASTEL_THEME } from '../constants/theme';
+import {
+  FULL_SCREEN_BOTTOM_PADDING,
+  FULL_SCREEN_TOP_PADDING,
+  useAppTheme,
+  useThemedStyles,
+} from '../constants/theme';
 import { triggerLayoutEase } from '../utils/animations';
 import { CloseButton } from './CloseButton';
 import { CloseIcon } from './Icons';
@@ -23,6 +28,8 @@ export function AppsModal({
   onClose,
   onTogglePackage,
 }) {
+  const { theme } = useAppTheme();
+  const styles = useThemedStyles(createStyles);
   const [searchQuery, setSearchQuery] = useState('');
   const [showSelectedOnly, setShowSelectedOnly] = useState(false);
 
@@ -68,7 +75,7 @@ export function AppsModal({
         <Switch
           value={enabled}
           onValueChange={() => onTogglePackage(item.packageName)}
-          trackColor={{ false: PASTEL_THEME.borderStrong, true: PASTEL_THEME.mintDeep }}
+          trackColor={{ false: theme.borderStrong, true: theme.mintDeep }}
           thumbColor="#FFFFFF"
         />
       </Pressable>
@@ -79,6 +86,7 @@ export function AppsModal({
     <SmoothBottomSheetModal
       visible={visible}
       onClose={onClose}
+      fullScreen
       sheetStyle={styles.sheet}
     >
       <View style={styles.header}>
@@ -97,7 +105,7 @@ export function AppsModal({
           value={searchQuery}
           onChangeText={setSearchQuery}
           placeholder="Search apps (Gmail, Messages)..."
-          placeholderTextColor={PASTEL_THEME.textMuted}
+          placeholderTextColor={theme.textMuted}
           autoCapitalize="none"
           autoCorrect={false}
           style={styles.searchInput}
@@ -108,7 +116,7 @@ export function AppsModal({
             style={styles.clearSearchBtn}
             accessibilityLabel="Clear search"
           >
-            <CloseIcon color={PASTEL_THEME.textSecondary} size={13} />
+            <CloseIcon color={theme.textSecondary} size={13} />
           </Pressable>
         ) : null}
       </View>
@@ -151,7 +159,7 @@ export function AppsModal({
 
       {loadingApps && apps.length === 0 ? (
         <View style={styles.loadingState}>
-          <ActivityIndicator size="large" color={PASTEL_THEME.mintDeep} />
+          <ActivityIndicator size="large" color={theme.mintDeep} />
           <Text style={styles.loadingText}>Loading installed apps...</Text>
         </View>
       ) : (
@@ -178,127 +186,126 @@ export function AppsModal({
   );
 }
 
-const styles = StyleSheet.create({
-  sheet: {
-    backgroundColor: PASTEL_THEME.bg,
-    borderTopLeftRadius: 26,
-    borderTopRightRadius: 26,
-    borderTopWidth: 1,
-    borderColor: PASTEL_THEME.border,
-    padding: 20,
-    height: '86%',
-  },
-  header: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 12,
-  },
-  title: {
-    fontSize: 20,
-    fontWeight: '800',
-    letterSpacing: -0.4,
-    color: PASTEL_THEME.textPrimary,
-  },
-  subtitle: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: PASTEL_THEME.textSecondary,
-    marginTop: 2,
-  },
-  searchRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: PASTEL_THEME.surface,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: PASTEL_THEME.borderStrong,
-    marginBottom: 12,
-  },
-  searchInput: {
-    flex: 1,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    fontSize: 14,
-    color: PASTEL_THEME.textPrimary,
-  },
-  clearSearchBtn: {
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  filterChipsRow: {
-    flexDirection: 'row',
-    gap: 8,
-    marginBottom: 12,
-  },
-  chip: {
-    paddingHorizontal: 13,
-    paddingVertical: 6,
-    borderRadius: 999,
-    backgroundColor: PASTEL_THEME.surface,
-    borderWidth: 1,
-    borderColor: PASTEL_THEME.border,
-  },
-  chipActive: {
-    backgroundColor: PASTEL_THEME.butter,
-    borderColor: PASTEL_THEME.butter,
-  },
-  chipText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: PASTEL_THEME.textSecondary,
-  },
-  chipTextActive: {
-    color: PASTEL_THEME.butterInk,
-    fontWeight: '800',
-  },
-  listContent: {
-    gap: 8,
-    paddingBottom: 24,
-  },
-  appRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: PASTEL_THEME.surface,
-    borderRadius: 16,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderWidth: 1,
-    borderColor: PASTEL_THEME.border,
-    gap: 12,
-  },
-  appRowSelected: {
-    borderColor: PASTEL_THEME.mint,
-    backgroundColor: PASTEL_THEME.mintSoft,
-  },
-  appName: {
-    flex: 1,
-    fontSize: 15,
-    fontWeight: '700',
-    color: PASTEL_THEME.textPrimary,
-  },
-  loadingState: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    gap: 10,
-  },
-  loadingText: {
-    fontSize: 14,
-    color: PASTEL_THEME.textSecondary,
-  },
-  emptyContainer: {
-    flexGrow: 1,
-    justifyContent: 'center',
-    paddingHorizontal: 20,
-  },
-  emptyText: {
-    textAlign: 'center',
-    fontSize: 14,
-    lineHeight: 20,
-    color: PASTEL_THEME.textSecondary,
-  },
-});
+const createStyles = (theme) =>
+  StyleSheet.create({
+    sheet: {
+      flex: 1,
+      backgroundColor: theme.bg,
+      paddingHorizontal: 18,
+      paddingTop: FULL_SCREEN_TOP_PADDING,
+      paddingBottom: FULL_SCREEN_BOTTOM_PADDING,
+    },
+    header: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      marginBottom: 14,
+    },
+    title: {
+      fontSize: 22,
+      fontWeight: '800',
+      letterSpacing: -0.4,
+      color: theme.textPrimary,
+    },
+    subtitle: {
+      fontSize: 12,
+      fontWeight: '600',
+      color: theme.textSecondary,
+      marginTop: 2,
+    },
+    searchRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: theme.surface,
+      borderRadius: 14,
+      borderWidth: 1,
+      borderColor: theme.border,
+      marginBottom: 12,
+    },
+    searchInput: {
+      flex: 1,
+      paddingHorizontal: 14,
+      paddingVertical: 10,
+      fontSize: 14,
+      color: theme.textPrimary,
+    },
+    clearSearchBtn: {
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    filterChipsRow: {
+      flexDirection: 'row',
+      gap: 8,
+      marginBottom: 12,
+    },
+    chip: {
+      paddingHorizontal: 13,
+      paddingVertical: 6,
+      borderRadius: 999,
+      backgroundColor: theme.surface,
+      borderWidth: 1,
+      borderColor: theme.border,
+    },
+    chipActive: {
+      backgroundColor: theme.butter,
+      borderColor: theme.butter,
+    },
+    chipText: {
+      fontSize: 12,
+      fontWeight: '600',
+      color: theme.textSecondary,
+    },
+    chipTextActive: {
+      color: theme.onPastel,
+      fontWeight: '800',
+    },
+    listContent: {
+      gap: 10,
+      paddingBottom: 24,
+    },
+    appRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      backgroundColor: theme.surface,
+      borderRadius: 16,
+      paddingHorizontal: 16,
+      paddingVertical: 13,
+      borderWidth: 1,
+      borderColor: theme.border,
+      gap: 12,
+    },
+    appRowSelected: {
+      borderColor: theme.mint,
+      backgroundColor: theme.mintSoft,
+    },
+    appName: {
+      flex: 1,
+      fontSize: 15,
+      fontWeight: '700',
+      color: theme.textPrimary,
+    },
+    loadingState: {
+      flex: 1,
+      justifyContent: 'center',
+      alignItems: 'center',
+      gap: 10,
+    },
+    loadingText: {
+      fontSize: 14,
+      color: theme.textSecondary,
+    },
+    emptyContainer: {
+      flexGrow: 1,
+      justifyContent: 'center',
+      paddingHorizontal: 20,
+    },
+    emptyText: {
+      textAlign: 'center',
+      fontSize: 14,
+      lineHeight: 20,
+      color: theme.textSecondary,
+    },
+  });

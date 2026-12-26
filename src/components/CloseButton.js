@@ -1,5 +1,5 @@
 import { Pressable, StyleSheet } from 'react-native';
-import { PASTEL_THEME } from '../constants/theme';
+import { useAppTheme, useThemedStyles } from '../constants/theme';
 import { CloseIcon } from './Icons';
 
 export function CloseButton({
@@ -9,6 +9,9 @@ export function CloseButton({
   accessibilityLabel = 'Close',
   style,
 }) {
+  const { theme } = useAppTheme();
+  const styles = useThemedStyles(createStyles);
+
   return (
     <Pressable
       onPress={onPress}
@@ -26,21 +29,22 @@ export function CloseButton({
         style,
       ]}
     >
-      <CloseIcon color={PASTEL_THEME.ink} size={iconSize} />
+      <CloseIcon color={theme.ink} size={iconSize} />
     </Pressable>
   );
 }
 
-const styles = StyleSheet.create({
-  button: {
-    backgroundColor: PASTEL_THEME.surfaceAlt,
-    borderWidth: 1,
-    borderColor: PASTEL_THEME.border,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  pressed: {
-    transform: [{ scale: 0.92 }],
-    opacity: 0.8,
-  },
-});
+const createStyles = (theme) =>
+  StyleSheet.create({
+    button: {
+      backgroundColor: theme.surfaceAlt,
+      borderWidth: 1,
+      borderColor: theme.border,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    pressed: {
+      transform: [{ scale: 0.92 }],
+      opacity: 0.8,
+    },
+  });

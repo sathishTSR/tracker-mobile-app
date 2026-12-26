@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Animated, Easing, StyleSheet, Text, View } from 'react-native';
-import { PASTEL_THEME } from '../constants/theme';
+import { useThemedStyles } from '../constants/theme';
 
 function RingSlice({ size, startDeg, sweepDeg, color }) {
   const half = size / 2;
@@ -61,6 +61,7 @@ export function DonutChart({
   size = 186,
   thickness = 32,
 }) {
+  const styles = useThemedStyles(createStyles);
   const [scaleAnim] = useState(() => new Animated.Value(0.9));
   const [fadeAnim] = useState(() => new Animated.Value(0));
 
@@ -184,34 +185,35 @@ export function DonutChart({
   );
 }
 
-const styles = StyleSheet.create({
-  wrapper: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    alignSelf: 'center',
-  },
-  ringBase: {
-    backgroundColor: PASTEL_THEME.surfaceAlt,
-    overflow: 'hidden',
-    position: 'relative',
-  },
-  centerHole: {
-    position: 'absolute',
-    backgroundColor: PASTEL_THEME.surface,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 10,
-  },
-  centerAmount: {
-    fontSize: 22,
-    fontWeight: '800',
-    letterSpacing: -0.6,
-    color: PASTEL_THEME.textPrimary,
-  },
-  centerLabel: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: PASTEL_THEME.textSecondary,
-    marginTop: 2,
-  },
-});
+const createStyles = (theme) =>
+  StyleSheet.create({
+    wrapper: {
+      alignItems: 'center',
+      justifyContent: 'center',
+      alignSelf: 'center',
+    },
+    ringBase: {
+      backgroundColor: theme.surfaceAlt,
+      overflow: 'hidden',
+      position: 'relative',
+    },
+    centerHole: {
+      position: 'absolute',
+      backgroundColor: theme.surface,
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingHorizontal: 10,
+    },
+    centerAmount: {
+      fontSize: 22,
+      fontWeight: '800',
+      letterSpacing: -0.6,
+      color: theme.textPrimary,
+    },
+    centerLabel: {
+      fontSize: 11,
+      fontWeight: '600',
+      color: theme.textSecondary,
+      marginTop: 2,
+    },
+  });

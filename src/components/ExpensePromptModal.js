@@ -8,13 +8,17 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { EXPENSE_CATEGORIES, formatINR } from '../constants/categories';
-import { PASTEL_THEME } from '../constants/theme';
+import {
+  formatINR,
+  normalizeCategoryList,
+} from '../constants/categories';
+import { useAppTheme, useThemedStyles } from '../constants/theme';
 import {
   scrollInputIntoView,
 } from '../utils/keyboard';
 import { CloseButton } from './CloseButton';
 import { SmoothBottomSheetModal } from './SmoothBottomSheetModal';
+import { ThemedConfirmModal } from './ThemedConfirmModal';
 
 function resolveInitialCategories(draft) {
   if (Array.isArray(draft?.categories) && draft.categories.length > 0) {
@@ -34,17 +38,21 @@ function resolveInitialCategories(draft) {
 
 function ExpensePromptForm({
   draft,
+  availableCategoryList,
   existingSplits,
   allSplits,
+  saving,
   onClose,
   onIgnoreNotification,
-  onSaveExpense,
+  onSubmitExpense,
 }) {
+  const { theme } = useAppTheme();
+  const styles = useThemedStyles(createStyles);
   const isEditing = Boolean(draft.expenseId);
   const initialCategories = resolveInitialCategories(draft);
   const firstCategoryObj =
-    EXPENSE_CATEGORIES.find((c) => c.name === initialCategories[0]) ||
-    EXPENSE_CATEGORIES[0];
+    availableCategoryList.find((c) => c.name === initialCategories[0]) ||
+    availableCategoryList[0];
   const linkedSplit = useMemo(() => {
     if (!draft.splitId) {
       return null;
@@ -70,7 +78,6 @@ function ExpensePromptForm({
   );
   const [friendsList, setFriendsList] = useState([]);
   const [friendDraft, setFriendDraft] = useState('');
-  const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
   const scrollRef = useRef(null);
@@ -86,7 +93,7 @@ function ExpensePromptForm({
     const seen = new Set();
     const list = [];
     for (const catName of categories) {
-      const catObj = EXPENSE_CATEGORIES.find((c) => c.name === catName);
+      const catObj = availableCategoryList.find((c) => c.name === catName);
       if (!catObj) continue;
       for (const sub of catObj.subcategories) {
         if (!seen.has(sub)) {
@@ -96,7 +103,7 @@ function ExpensePromptForm({
       }
     }
     return list;
-  }, [categories]);
+  }, [categories, availableCategoryList]);
 
   const handleToggleCategory = (catObj) => {
     if (error) setError('');
@@ -108,7 +115,7 @@ function ExpensePromptForm({
 
       const nextSubs = [];
       for (const name of next) {
-        const obj = EXPENSE_CATEGORIES.find((c) => c.name === name);
+        const obj = availableCategoryList.find((c) => c.name === name);
         if (obj) {
           for (const s of obj.subcategories) {
             if (!nextSubs.includes(s)) nextSubs.push(s);
@@ -206,26 +213,56 @@ function ExpensePromptForm({
       }
     }
 
-    setSaving(true);
+    const payload = {
+      id: draft?.expenseId || undefined,
+      amount: parsedAmount,
+      category: categories.join(', '),
+      categories,
+      subcategory,
+      merchant: draft?.merchant || '',
+      note: note.trim(),
+      sourceApp: draft?.sourceApp || 'Manual',
+      sourceNotificationId: draft?.sourceNotificationId || null,
+      spentAt: draft?.spentAt || Date.now(),
+      isSplit: includeInSplit,
+      splitConfig,
+    };
+
     try {
-      await onSaveExpense({
-        id: draft?.expenseId || undefined,
-        amount: parsedAmount,
-        category: categories.join(', '),
-        categories,
-        subcategory,
-        merchant: draft?.merchant || '',
-        note: note.trim(),
-        sourceApp: draft?.sourceApp || 'Manual',
-        sourceNotificationId: draft?.sourceNotificationId || null,
-        spentAt: draft?.spentAt || Date.now(),
-        isSplit: includeInSplit,
-        splitConfig,
-      });
+      let confirmMessage = null;
+      if (isEditing) {
+        const origAmount = Number(draft.amount) || 0;
+        const origCategories = resolveInitialCategories(draft);
+        const origSub = draft.subcategory || '';
+        const priceChanged = Math.abs(parsedAmount - origAmount) > 0.001;
+        const categoriesChanged =
+          origCategories.join(', ').toLowerCase() !==
+            categories.join(', ').toLowerCase() ||
+          origSub !== (subcategory || '');
+
+        const lines = [];
+        if (priceChanged) {
+          lines.push(`Price: ${formatINR(origAmount)} → ${formatINR(parsedAmount)}`);
+        }
+        if (categoriesChanged) {
+          const oldCat = `${origCategories.join(', ')}${origSub ? ` (${origSub})` : ''}`;
+          const newCat = `${categories.join(', ')}${subcategory ? ` (${subcategory})` : ''}`;
+          lines.push(`Category: ${oldCat} → ${newCat}`);
+        }
+        if (lines.length === 0) {
+          lines.push(
+            `Save changes to ${formatINR(parsedAmount)} (${categories.join(', ')})?`
+          );
+        }
+        if (includeInSplit && linkedSplit) {
+          lines.push('Linked split totals will also be updated.');
+        }
+        confirmMessage = lines.join('\n');
+      }
+
+      await onSubmitExpense(payload, confirmMessage);
     } catch (e) {
       setError(e?.message || 'Failed to save expense.');
-    } finally {
-      setSaving(false);
     }
   };
 
@@ -269,14 +306,14 @@ function ExpensePromptForm({
         }}
         onFocus={(e) => scrollInputIntoView(scrollRef, e)}
         placeholder="0.00"
-        placeholderTextColor={PASTEL_THEME.textMuted}
+        placeholderTextColor={theme.textMuted}
         keyboardType="decimal-pad"
         style={styles.amountInput}
       />
 
       <Text style={styles.label}>Category (tap to select / remove)</Text>
       <View style={styles.chipsWrap}>
-        {EXPENSE_CATEGORIES.map((cat) => {
+        {availableCategoryList.map((cat) => {
           const active = categories.includes(cat.name);
           return (
             <Pressable
@@ -333,7 +370,7 @@ function ExpensePromptForm({
         onChangeText={setNote}
         onFocus={(e) => scrollInputIntoView(scrollRef, e, 24)}
         placeholder=""
-        placeholderTextColor={PASTEL_THEME.textMuted}
+        placeholderTextColor={theme.textMuted}
         multiline
         numberOfLines={4}
         textAlignVertical="top"
@@ -350,7 +387,7 @@ function ExpensePromptForm({
         <Switch
           value={includeInSplit}
           onValueChange={setIncludeInSplit}
-          trackColor={{ false: PASTEL_THEME.borderStrong, true: PASTEL_THEME.mintDeep }}
+          trackColor={{ false: theme.borderStrong, true: theme.mintDeep }}
           thumbColor="#FFFFFF"
         />
       </View>
@@ -473,7 +510,7 @@ function ExpensePromptForm({
                   }}
                   onFocus={(e) => scrollInputIntoView(scrollRef, e)}
                   placeholder="Arun"
-                  placeholderTextColor={PASTEL_THEME.textMuted}
+                  placeholderTextColor={theme.textMuted}
                   style={styles.friendInput}
                   onSubmitEditing={handleAddFriend}
                 />
@@ -522,15 +559,36 @@ function ExpensePromptForm({
 export function ExpensePromptModal({
   visible,
   draft,
+  categories,
   existingSplits,
   allSplits,
   onClose,
   onIgnoreNotification,
   onSaveExpense,
 }) {
+  const styles = useThemedStyles(createStyles);
+  const availableCategoryList = useMemo(
+    () => normalizeCategoryList(categories),
+    [categories]
+  );
   const [cachedDraft, setCachedDraft] = useState(draft);
+  const [saving, setSaving] = useState(false);
+  const [pendingUpdateConfirm, setPendingUpdateConfirm] = useState(null);
+
+  const isOpen = Boolean(visible && draft);
+  const [prevOpen, setPrevOpen] = useState(isOpen);
+  const [openSeq, setOpenSeq] = useState(0);
+
   if (draft && draft !== cachedDraft) {
     setCachedDraft(draft);
+  }
+  if (isOpen !== prevOpen) {
+    setPrevOpen(isOpen);
+    if (isOpen) {
+      setOpenSeq((n) => n + 1);
+      setPendingUpdateConfirm(null);
+      setSaving(false);
+    }
   }
 
   const displayDraft = draft || cachedDraft;
@@ -538,355 +596,394 @@ export function ExpensePromptModal({
     return null;
   }
 
-  const isOpen = Boolean(visible && draft);
   const formKey =
     displayDraft.expenseId ||
     displayDraft.sourceNotificationId ||
     String(displayDraft.spentAt || 'new');
 
+  const executeSave = async (payload) => {
+    setSaving(true);
+    try {
+      await onSaveExpense(payload);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleSubmitExpense = async (payload, confirmMessage) => {
+    if (confirmMessage) {
+      setPendingUpdateConfirm({ payload, message: confirmMessage });
+      return;
+    }
+    await executeSave(payload);
+  };
+
   return (
-    <SmoothBottomSheetModal
-      visible={isOpen}
-      onClose={onClose}
-      sheetStyle={styles.sheet}
-    >
-      <ExpensePromptForm
-        key={formKey}
-        draft={displayDraft}
-        existingSplits={existingSplits}
-        allSplits={allSplits}
-        onClose={onClose}
-        onIgnoreNotification={onIgnoreNotification}
-        onSaveExpense={onSaveExpense}
+    <>
+      <SmoothBottomSheetModal
+        visible={isOpen}
+        onClose={() => {
+          setPendingUpdateConfirm(null);
+          onClose?.();
+        }}
+        sheetStyle={styles.sheet}
+      >
+        <ExpensePromptForm
+          key={`${formKey}-${openSeq}`}
+          draft={displayDraft}
+          availableCategoryList={availableCategoryList}
+          existingSplits={existingSplits}
+          allSplits={allSplits}
+          saving={saving}
+          onClose={onClose}
+          onIgnoreNotification={onIgnoreNotification}
+          onSubmitExpense={handleSubmitExpense}
+        />
+      </SmoothBottomSheetModal>
+
+      <ThemedConfirmModal
+        visible={pendingUpdateConfirm != null}
+        title="Confirm Update?"
+        message={pendingUpdateConfirm?.message || ''}
+        confirmLabel="Update"
+        onCancel={() => setPendingUpdateConfirm(null)}
+        onConfirm={async () => {
+          const target = pendingUpdateConfirm;
+          setPendingUpdateConfirm(null);
+          if (target?.payload) {
+            await executeSave(target.payload);
+          }
+        }}
       />
-    </SmoothBottomSheetModal>
+    </>
   );
 }
 
-const styles = StyleSheet.create({
-  sheet: {
-    backgroundColor: PASTEL_THEME.bg,
-    borderTopLeftRadius: 26,
-    borderTopRightRadius: 26,
-    borderTopWidth: 1,
-    borderColor: PASTEL_THEME.border,
-    padding: 20,
-    maxHeight: '90%',
-  },
-  headerRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 12,
-  },
-  heading: {
-    fontSize: 20,
-    fontWeight: '800',
-    letterSpacing: -0.4,
-    color: PASTEL_THEME.textPrimary,
-  },
-  notifPreviewBox: {
-    backgroundColor: PASTEL_THEME.surface,
-    borderRadius: 14,
-    padding: 12,
-    borderWidth: 1,
-    borderColor: PASTEL_THEME.border,
-    marginBottom: 14,
-  },
-  notifPreviewHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 4,
-  },
-  notifAppLabel: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: PASTEL_THEME.skyInk,
-  },
-  ruleBadge: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: PASTEL_THEME.mintDeep,
-    backgroundColor: PASTEL_THEME.mintSoft,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 999,
-  },
-  notifTitle: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: PASTEL_THEME.textPrimary,
-    marginBottom: 2,
-  },
-  notifBody: {
-    fontSize: 12,
-    lineHeight: 17,
-    color: PASTEL_THEME.textSecondary,
-  },
-  label: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: PASTEL_THEME.textSecondary,
-    marginBottom: 6,
-  },
-  amountInput: {
-    backgroundColor: PASTEL_THEME.surface,
-    borderWidth: 1,
-    borderColor: PASTEL_THEME.borderStrong,
-    borderRadius: 14,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    fontSize: 24,
-    fontWeight: '800',
-    letterSpacing: -0.5,
-    color: PASTEL_THEME.textPrimary,
-    marginBottom: 14,
-  },
-  chipsWrap: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-    marginBottom: 14,
-  },
-  chip: {
-    paddingHorizontal: 13,
-    paddingVertical: 7,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: PASTEL_THEME.borderStrong,
-    backgroundColor: PASTEL_THEME.surface,
-  },
-  chipText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: PASTEL_THEME.textSecondary,
-  },
-  subChip: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 10,
-    backgroundColor: PASTEL_THEME.surfaceAlt,
-  },
-  subChipActive: {
-    backgroundColor: PASTEL_THEME.butter,
-  },
-  subChipText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: PASTEL_THEME.textSecondary,
-  },
-  subChipTextActive: {
-    color: PASTEL_THEME.butterInk,
-    fontWeight: '800',
-  },
-  input: {
-    backgroundColor: PASTEL_THEME.surface,
-    borderWidth: 1,
-    borderColor: PASTEL_THEME.borderStrong,
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    fontSize: 14,
-    color: PASTEL_THEME.textPrimary,
-    marginBottom: 12,
-  },
-  noteInput: {
-    backgroundColor: PASTEL_THEME.surface,
-    borderWidth: 1,
-    borderColor: PASTEL_THEME.borderStrong,
-    borderRadius: 14,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    minHeight: 104,
-    fontSize: 15,
-    lineHeight: 21,
-    color: PASTEL_THEME.textPrimary,
-    marginBottom: 14,
-  },
-  splitToggleRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    backgroundColor: PASTEL_THEME.surface,
-    borderRadius: 14,
-    padding: 12,
-    borderWidth: 1,
-    borderColor: PASTEL_THEME.border,
-    marginBottom: 12,
-  },
-  splitToggleText: {
-    flex: 1,
-    paddingRight: 10,
-  },
-  splitToggleTitle: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: PASTEL_THEME.textPrimary,
-  },
-  splitToggleSub: {
-    fontSize: 12,
-    color: PASTEL_THEME.textSecondary,
-    marginTop: 2,
-  },
-  splitBox: {
-    backgroundColor: PASTEL_THEME.surface,
-    borderRadius: 14,
-    padding: 12,
-    borderWidth: 1,
-    borderColor: PASTEL_THEME.border,
-    marginBottom: 12,
-  },
-  splitModeRow: {
-    flexDirection: 'row',
-    gap: 8,
-    marginBottom: 10,
-  },
-  modeBtn: {
-    flex: 1,
-    paddingVertical: 8,
-    borderRadius: 9,
-    backgroundColor: PASTEL_THEME.surfaceAlt,
-    alignItems: 'center',
-  },
-  modeBtnActive: {
-    backgroundColor: PASTEL_THEME.ink,
-  },
-  modeBtnText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: PASTEL_THEME.textSecondary,
-  },
-  modeBtnTextActive: {
-    color: PASTEL_THEME.surface,
-    fontWeight: '700',
-  },
-  existingSplitList: {
-    gap: 6,
-  },
-  existingSplitItem: {
-    backgroundColor: PASTEL_THEME.bg,
-    borderRadius: 10,
-    padding: 10,
-    borderWidth: 1,
-    borderColor: PASTEL_THEME.border,
-  },
-  existingSplitItemActive: {
-    borderColor: PASTEL_THEME.mintDeep,
-    backgroundColor: PASTEL_THEME.mintSoft,
-  },
-  existingSplitTitle: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: PASTEL_THEME.textPrimary,
-  },
-  existingSplitMeta: {
-    fontSize: 11,
-    color: PASTEL_THEME.textSecondary,
-    marginTop: 2,
-  },
-  splitHint: {
-    fontSize: 12,
-    color: PASTEL_THEME.textSecondary,
-    marginBottom: 8,
-  },
-  friendsWrap: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-    marginBottom: 8,
-  },
-  friendChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: PASTEL_THEME.surface,
-    borderWidth: 1,
-    borderColor: PASTEL_THEME.borderStrong,
-    borderRadius: 999,
-    paddingLeft: 12,
-    paddingRight: 10,
-    paddingVertical: 6,
-    gap: 6,
-  },
-  friendChipText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: PASTEL_THEME.textSecondary,
-  },
-  friendRemoveBtn: {
-    paddingHorizontal: 2,
-  },
-  friendRemoveText: {
-    fontSize: 11,
-    fontWeight: '800',
-    color: PASTEL_THEME.textMuted,
-  },
-  friendAddRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  friendInput: {
-    flex: 1,
-    backgroundColor: PASTEL_THEME.bg,
-    borderWidth: 1,
-    borderColor: PASTEL_THEME.borderStrong,
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-    fontSize: 14,
-    color: PASTEL_THEME.textPrimary,
-  },
-  friendAddBtn: {
-    backgroundColor: PASTEL_THEME.butter,
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-  },
-  friendAddText: {
-    fontSize: 12,
-    fontWeight: '800',
-    color: PASTEL_THEME.butterInk,
-  },
-  errorText: {
-    color: PASTEL_THEME.danger,
-    fontSize: 13,
-    fontWeight: '600',
-    marginBottom: 10,
-  },
-  actionsRow: {
-    flexDirection: 'row',
-    gap: 10,
-    marginTop: 4,
-    marginBottom: 10,
-  },
-  ignoreBtn: {
-    backgroundColor: PASTEL_THEME.surfaceAlt,
-    borderRadius: 14,
-    paddingVertical: 13,
-    paddingHorizontal: 18,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  ignoreBtnText: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: PASTEL_THEME.textSecondary,
-  },
-  saveBtn: {
-    flex: 1,
-    backgroundColor: PASTEL_THEME.ink,
-    borderRadius: 14,
-    paddingVertical: 13,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  saveBtnText: {
-    fontSize: 14,
-    fontWeight: '800',
-    color: PASTEL_THEME.surface,
-  },
-  btnDisabled: {
-    opacity: 0.6,
-  },
-});
+const createStyles = (theme) =>
+  StyleSheet.create({
+    sheet: {
+      backgroundColor: theme.bg,
+      borderTopLeftRadius: 26,
+      borderTopRightRadius: 26,
+      borderTopWidth: 1,
+      borderColor: theme.border,
+      padding: 20,
+      maxHeight: '90%',
+    },
+    headerRow: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      marginBottom: 12,
+    },
+    heading: {
+      fontSize: 20,
+      fontWeight: '800',
+      letterSpacing: -0.4,
+      color: theme.textPrimary,
+    },
+    notifPreviewBox: {
+      backgroundColor: theme.surface,
+      borderRadius: 14,
+      padding: 12,
+      borderWidth: 1,
+      borderColor: theme.border,
+      marginBottom: 14,
+    },
+    notifPreviewHeader: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      marginBottom: 4,
+    },
+    notifAppLabel: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: theme.skyInk,
+    },
+    ruleBadge: {
+      fontSize: 10,
+      fontWeight: '700',
+      color: theme.mintDeep,
+      backgroundColor: theme.mintSoft,
+      paddingHorizontal: 8,
+      paddingVertical: 2,
+      borderRadius: 999,
+    },
+    notifTitle: {
+      fontSize: 13,
+      fontWeight: '700',
+      color: theme.textPrimary,
+      marginBottom: 2,
+    },
+    notifBody: {
+      fontSize: 12,
+      lineHeight: 17,
+      color: theme.textSecondary,
+    },
+    label: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: theme.textSecondary,
+      marginBottom: 6,
+    },
+    amountInput: {
+      backgroundColor: theme.surface,
+      borderWidth: 1,
+      borderColor: theme.borderStrong,
+      borderRadius: 14,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+      fontSize: 24,
+      fontWeight: '800',
+      letterSpacing: -0.5,
+      color: theme.textPrimary,
+      marginBottom: 14,
+    },
+    chipsWrap: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: 8,
+      marginBottom: 14,
+    },
+    chip: {
+      paddingHorizontal: 13,
+      paddingVertical: 7,
+      borderRadius: 999,
+      borderWidth: 1,
+      borderColor: theme.borderStrong,
+      backgroundColor: theme.surface,
+    },
+    chipText: {
+      fontSize: 12,
+      fontWeight: '600',
+      color: theme.textSecondary,
+    },
+    subChip: {
+      paddingHorizontal: 12,
+      paddingVertical: 6,
+      borderRadius: 10,
+      backgroundColor: theme.surfaceAlt,
+    },
+    subChipActive: {
+      backgroundColor: theme.butter,
+    },
+    subChipText: {
+      fontSize: 12,
+      fontWeight: '600',
+      color: theme.textSecondary,
+    },
+    subChipTextActive: {
+      color: theme.onPastel,
+      fontWeight: '800',
+    },
+    input: {
+      backgroundColor: theme.surface,
+      borderWidth: 1,
+      borderColor: theme.borderStrong,
+      borderRadius: 12,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+      fontSize: 14,
+      color: theme.textPrimary,
+      marginBottom: 12,
+    },
+    noteInput: {
+      backgroundColor: theme.surface,
+      borderWidth: 1,
+      borderColor: theme.borderStrong,
+      borderRadius: 14,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+      minHeight: 104,
+      fontSize: 15,
+      lineHeight: 21,
+      color: theme.textPrimary,
+      marginBottom: 14,
+    },
+    splitToggleRow: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      backgroundColor: theme.surface,
+      borderRadius: 14,
+      padding: 12,
+      borderWidth: 1,
+      borderColor: theme.border,
+      marginBottom: 12,
+    },
+    splitToggleText: {
+      flex: 1,
+      paddingRight: 10,
+    },
+    splitToggleTitle: {
+      fontSize: 14,
+      fontWeight: '700',
+      color: theme.textPrimary,
+    },
+    splitToggleSub: {
+      fontSize: 12,
+      color: theme.textSecondary,
+      marginTop: 2,
+    },
+    splitBox: {
+      backgroundColor: theme.surface,
+      borderRadius: 14,
+      padding: 12,
+      borderWidth: 1,
+      borderColor: theme.border,
+      marginBottom: 12,
+    },
+    splitModeRow: {
+      flexDirection: 'row',
+      gap: 8,
+      marginBottom: 10,
+    },
+    modeBtn: {
+      flex: 1,
+      paddingVertical: 8,
+      borderRadius: 9,
+      backgroundColor: theme.surfaceAlt,
+      alignItems: 'center',
+    },
+    modeBtnActive: {
+      backgroundColor: theme.ink,
+    },
+    modeBtnText: {
+      fontSize: 12,
+      fontWeight: '600',
+      color: theme.textSecondary,
+    },
+    modeBtnTextActive: {
+      color: theme.onInk,
+      fontWeight: '700',
+    },
+    existingSplitList: {
+      gap: 6,
+    },
+    existingSplitItem: {
+      backgroundColor: theme.bg,
+      borderRadius: 10,
+      padding: 10,
+      borderWidth: 1,
+      borderColor: theme.border,
+    },
+    existingSplitItemActive: {
+      borderColor: theme.mintDeep,
+      backgroundColor: theme.mintSoft,
+    },
+    existingSplitTitle: {
+      fontSize: 13,
+      fontWeight: '700',
+      color: theme.textPrimary,
+    },
+    existingSplitMeta: {
+      fontSize: 11,
+      color: theme.textSecondary,
+      marginTop: 2,
+    },
+    splitHint: {
+      fontSize: 12,
+      color: theme.textSecondary,
+      marginBottom: 8,
+    },
+    friendsWrap: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: 8,
+      marginBottom: 8,
+    },
+    friendChip: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: theme.surface,
+      borderWidth: 1,
+      borderColor: theme.borderStrong,
+      borderRadius: 999,
+      paddingLeft: 12,
+      paddingRight: 10,
+      paddingVertical: 6,
+      gap: 6,
+    },
+    friendChipText: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: theme.textSecondary,
+    },
+    friendRemoveBtn: {
+      paddingHorizontal: 2,
+    },
+    friendRemoveText: {
+      fontSize: 11,
+      fontWeight: '800',
+      color: theme.textMuted,
+    },
+    friendAddRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+    },
+    friendInput: {
+      flex: 1,
+      backgroundColor: theme.bg,
+      borderWidth: 1,
+      borderColor: theme.borderStrong,
+      borderRadius: 12,
+      paddingHorizontal: 12,
+      paddingVertical: 9,
+      fontSize: 14,
+      color: theme.textPrimary,
+    },
+    friendAddBtn: {
+      backgroundColor: theme.butter,
+      borderRadius: 12,
+      paddingHorizontal: 14,
+      paddingVertical: 10,
+    },
+    friendAddText: {
+      fontSize: 12,
+      fontWeight: '800',
+      color: theme.onPastel,
+    },
+    errorText: {
+      color: theme.danger,
+      fontSize: 13,
+      fontWeight: '600',
+      marginBottom: 10,
+    },
+    actionsRow: {
+      flexDirection: 'row',
+      gap: 10,
+      marginTop: 4,
+      marginBottom: 10,
+    },
+    ignoreBtn: {
+      backgroundColor: theme.surfaceAlt,
+      borderRadius: 14,
+      paddingVertical: 13,
+      paddingHorizontal: 18,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    ignoreBtnText: {
+      fontSize: 14,
+      fontWeight: '700',
+      color: theme.textSecondary,
+    },
+    saveBtn: {
+      flex: 1,
+      backgroundColor: theme.ink,
+      borderRadius: 14,
+      paddingVertical: 13,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    saveBtnText: {
+      fontSize: 14,
+      fontWeight: '800',
+      color: theme.onInk,
+    },
+    btnDisabled: {
+      opacity: 0.6,
+    },
+  });
